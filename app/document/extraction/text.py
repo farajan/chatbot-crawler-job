@@ -13,3 +13,8 @@ def clean_text(text: str) -> str:
     and the API would process (and charge) all of them again.
     """
     return text.replace("\x00", "").encode("utf-8", "ignore").decode("utf-8").strip()
+
+
+def shorten(text: str, max_characters: int) -> str:
+    """The beginning of the text, at most max_characters long."""
+    return text[:max_characters].rstrip()

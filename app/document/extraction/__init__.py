@@ -12,7 +12,7 @@ from pathlib import Path
 
 from app.document.extraction.model import ExtractedDocument, ExtractionLimits
 from app.document.extraction.pdf import extract_pdf
-from app.document.extraction.text import clean_text
+from app.document.extraction.text import clean_text, shorten
 from app.document.formats import DocumentFormat
 from app.exception.document_exceptions import ExtractionError
 
@@ -32,7 +32,13 @@ def extract_document(path: Path, document_format: DocumentFormat, limits: Extrac
     markdown = clean_text(extracted.markdown)
     if not markdown:
         raise ExtractionError("document contains no text (scanned document?)", transient=False)
-    return ExtractedDocument(markdown=markdown, title=extracted.title, truncated=extracted.truncated)
+
+    shortened = shorten(markdown, limits.max_characters)
+    return ExtractedDocument(
+        markdown=shortened,
+        title=extracted.title,
+        truncated=extracted.truncated or shortened != markdown,
+    )
 
 
 def _run_extractor(extractor: Extractor, path: Path, limits: ExtractionLimits) -> ExtractedDocument:

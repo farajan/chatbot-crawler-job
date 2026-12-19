@@ -28,3 +28,12 @@ def test_pdf_summary_starts_with_title(fixtures_dir):
 
     assert content.summary.startswith("Ceník poplatků 2026\n\n")
     assert "Poplatek za psa činí 500 Kč" in content.markdown
+
+
+def test_long_document_is_shortened(fixtures_dir):
+    limits = ExtractionLimits(max_pages=100, max_table_rows=2000, max_characters=20, command_timeout_seconds=60)
+
+    document = extract_document(fixtures_dir / "sample.pdf", DocumentFormat.PDF, limits)
+
+    assert document.markdown == "Ceník poplatků 2026"
+    assert document.truncated
