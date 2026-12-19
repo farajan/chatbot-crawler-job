@@ -14,6 +14,8 @@ from app.document.extraction.model import ExtractedDocument, ExtractionLimits
 from app.document.extraction.opendocument import extract_odt
 from app.document.extraction.pdf import extract_pdf
 from app.document.extraction.plain_text import extract_csv, extract_plain_text
+from app.document.extraction.presentation import extract_pptx
+from app.document.extraction.rtf import extract_rtf
 from app.document.extraction.spreadsheet import extract_spreadsheet
 from app.document.extraction.text import clean_text, shorten
 from app.document.extraction.word import extract_docx
@@ -29,6 +31,8 @@ EXTRACTORS: dict[DocumentFormat, Extractor] = {
     DocumentFormat.XLSX: extract_spreadsheet,
     DocumentFormat.XLS: extract_spreadsheet,
     DocumentFormat.ODS: extract_spreadsheet,
+    DocumentFormat.PPTX: extract_pptx,
+    DocumentFormat.RTF: extract_rtf,
     DocumentFormat.TXT: extract_plain_text,
     DocumentFormat.MD: extract_plain_text,
     DocumentFormat.CSV: extract_csv,

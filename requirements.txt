@@ -9,3 +9,5 @@ charset-normalizer==3.4.4
 mammoth==1.13.1
 odfdo==3.28.0
 python-calamine==0.11.0
+python-pptx==1.0.2
+striprtf==0.0.35

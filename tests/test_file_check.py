@@ -36,6 +36,11 @@ def test_resolve_format_keeps_link_format_when_signature_matches():
     assert resolve_format(DocumentFormat.PDF, FileSignature.PDF) is DocumentFormat.PDF
 
 
+def test_resolve_format_trusts_unambiguous_signature():
+    assert resolve_format(DocumentFormat.PDF, FileSignature.RTF) is DocumentFormat.RTF
+    assert resolve_format(DocumentFormat.RTF, FileSignature.PDF) is DocumentFormat.PDF
+
+
 def test_resolve_format_rejects_mismatch():
     with pytest.raises(FileCheckError):
         resolve_format(DocumentFormat.PDF, FileSignature.ZIP)

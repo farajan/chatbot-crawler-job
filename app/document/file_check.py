@@ -65,8 +65,11 @@ def resolve_format(link_format: DocumentFormat, signature: FileSignature | None)
     """The link's format, unless the file unambiguously is something else."""
     if signature == FORMAT_SPECS[link_format].signature:
         return link_format
+    # Only signatures that name one format can override the link; ".doc" files saved as RTF are common
     if signature is FileSignature.PDF:
         return DocumentFormat.PDF
+    if signature is FileSignature.RTF:
+        return DocumentFormat.RTF
     raise FileCheckError(f"link promises {link_format}, but the file is {signature or 'unknown'}")
 
 

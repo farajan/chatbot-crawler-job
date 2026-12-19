@@ -111,3 +111,44 @@ def test_spreadsheet(fixtures_dir, limits, file_name, document_format):
     document = extract_document(fixtures_dir / file_name, document_format, limits)
 
     assert document.markdown == SPREADSHEET_MARKDOWN
+
+
+def test_pptx(tmp_path, limits):
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[1])
+    slide.shapes.title.text = "Ceník poplatků 2026"
+    slide.placeholders[1].text = SAMPLE_SENTENCE
+    slide.notes_slide.notes_text_frame.text = "Platí od ledna."
+    table = presentation.slides.add_slide(presentation.slide_layouts[5]).shapes.add_table(
+        2, 2, Inches(1), Inches(2), Inches(4), Inches(1)
+    ).table
+    for row, values in enumerate([("Služba", "Cena"), ("Svoz odpadu", "900 Kč")]):
+        for column, value in enumerate(values):
+            table.cell(row, column).text = value
+    path = tmp_path / "prezentace.pptx"
+    presentation.save(path)
+
+    document = extract_document(path, DocumentFormat.PPTX, limits)
+
+    assert document.markdown == (
+        "## Snímek 1\n\nCeník poplatků 2026\n\nPoplatek za psa činí 500 Kč\n\nPlatí od ledna.\n\n"
+        "## Snímek 2\n\n| Služba | Cena |\n| --- | --- |\n| Svoz odpadu | 900 Kč |"
+    )
+
+
+def test_rtf(fixtures_dir, limits):
+    document = extract_document(fixtures_dir / "sample.rtf", DocumentFormat.RTF, limits)
+
+    assert document.markdown.startswith("Ceník poplatků 2026\nPoplatek za psa činí 500 Kč")
+
+
+def test_rtf_with_windows_1250_code_page(tmp_path, limits):
+    path = tmp_path / "vyhlaska.rtf"
+    path.write_bytes(b"{\\rtf1\\ansi\\ansicpg1250\\deff0 Poplatek za psa \\'e8in\\'ed 500 K\\'e8\\par}")
+
+    document = extract_document(path, DocumentFormat.RTF, limits)
+
+    assert document.markdown == SAMPLE_SENTENCE
