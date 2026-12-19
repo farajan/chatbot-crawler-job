@@ -13,6 +13,10 @@ def test_shorten_cuts_long_text():
     assert shorten("Poplatek za psa činí 500 Kč", 12) == "Poplatek za"
 
 
+def test_decode_text_utf8():
+    assert decode_text("Poplatek za psa činí 500 Kč".encode()) == "Poplatek za psa činí 500 Kč"
+
+
 def test_decode_text_utf8_with_bom():
     assert decode_text(b"\xef\xbb\xbf" + "Poplatek za psa činí 500 Kč".encode()) == "Poplatek za psa činí 500 Kč"
 

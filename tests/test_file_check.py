@@ -46,6 +46,8 @@ def test_resolve_format_rejects_mismatch():
         resolve_format(DocumentFormat.PDF, FileSignature.ZIP)
     with pytest.raises(FileCheckError):
         resolve_format(DocumentFormat.PDF, None)
+    with pytest.raises(FileCheckError):
+        resolve_format(DocumentFormat.DOC, FileSignature.ZIP)
 
 
 def test_check_file_rejects_html_page(tmp_path):
@@ -75,3 +77,31 @@ def test_check_unpacked_size_rejects_zip_bomb(tmp_path):
 
     with pytest.raises(FileCheckError):
         check_unpacked_size(path, max_unpacked_bytes=1_000_000)
+
+
+@pytest.mark.parametrize(
+    ("file_name", "document_format"),
+    [
+        ("sample.pdf", DocumentFormat.PDF),
+        ("sample.docx", DocumentFormat.DOCX),
+        ("sample.doc", DocumentFormat.DOC),
+        ("sample.odt", DocumentFormat.ODT),
+        ("sample.xlsx", DocumentFormat.XLSX),
+        ("sample.xls", DocumentFormat.XLS),
+        ("sample.ods", DocumentFormat.ODS),
+        ("sample.rtf", DocumentFormat.RTF),
+        ("source/sample.csv", DocumentFormat.CSV),
+    ],
+)
+def test_check_file_accepts_real_documents(fixtures_dir, file_name, document_format):
+    path = fixtures_dir / file_name
+    file = DownloadedFile(path, path.stat().st_size, "application/octet-stream")
+
+    assert check_file(file, document_format, 100 * 1024 * 1024) is document_format
+
+
+def test_doc_link_with_rtf_file_is_read_as_rtf(fixtures_dir):
+    path = fixtures_dir / "sample.rtf"
+    file = DownloadedFile(path, path.stat().st_size, "application/msword")
+
+    assert check_file(file, DocumentFormat.DOC, 100 * 1024 * 1024) is DocumentFormat.RTF

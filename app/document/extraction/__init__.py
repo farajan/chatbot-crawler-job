@@ -10,6 +10,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from app.document.extraction.legacy_word import extract_doc
 from app.document.extraction.model import ExtractedDocument, ExtractionLimits
 from app.document.extraction.opendocument import extract_odt
 from app.document.extraction.pdf import extract_pdf
@@ -27,6 +28,7 @@ Extractor = Callable[[Path, ExtractionLimits], ExtractedDocument]
 EXTRACTORS: dict[DocumentFormat, Extractor] = {
     DocumentFormat.PDF: extract_pdf,
     DocumentFormat.DOCX: extract_docx,
+    DocumentFormat.DOC: extract_doc,
     DocumentFormat.ODT: extract_odt,
     DocumentFormat.XLSX: extract_spreadsheet,
     DocumentFormat.XLS: extract_spreadsheet,

@@ -15,6 +15,7 @@ from urllib.parse import parse_qsl, urlparse
 class DocumentFormat(StrEnum):
     PDF = "pdf"
     DOCX = "docx"
+    DOC = "doc"
     ODT = "odt"
     XLSX = "xlsx"
     XLS = "xls"
@@ -45,6 +46,7 @@ class FormatSpec:
 FORMAT_SPECS: dict[DocumentFormat, FormatSpec] = {
     DocumentFormat.PDF: FormatSpec((".pdf",), FileSignature.PDF),
     DocumentFormat.DOCX: FormatSpec((".docx",), FileSignature.ZIP),
+    DocumentFormat.DOC: FormatSpec((".doc",), FileSignature.OLE),
     DocumentFormat.ODT: FormatSpec((".odt",), FileSignature.ZIP),
     DocumentFormat.XLSX: FormatSpec((".xlsx",), FileSignature.ZIP),
     DocumentFormat.XLS: FormatSpec((".xls",), FileSignature.OLE),
