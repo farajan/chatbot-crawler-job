@@ -95,11 +95,13 @@ class DocumentCrawlerService:
                 if result.stored_page is not None:
                     known.add(result.stored_page)
                 outcomes[result.outcome] += 1
-                logger.info("Job %s | document %s -> %s", crawl_job_id, link.url, result.outcome)
+                if result.outcome is not Outcome.SKIPPED_LIMIT:  # only counted, there may be thousands
+                    logger.info("Job %s | document %s -> %s", crawl_job_id, link.url, result.outcome)
 
-        logger.info("Job %s | documents: %s", crawl_job_id, dict(outcomes))
+        summary = {str(outcome): count for outcome, count in outcomes.items()}
+        logger.info("Job %s | documents: %s", crawl_job_id, summary)
         if has_high_failure_rate(outcomes):
-            logger.error("Job %s | most documents failed for a temporary reason: %s", crawl_job_id, dict(outcomes))
+            logger.error("Job %s | most documents failed for a temporary reason: %s", crawl_job_id, summary)
 
     async def _crawl_document(
         self,
