@@ -2,6 +2,9 @@
 
 Kubernetes Job that crawls a website and stores pages in PostgreSQL. Created programmatically by a Spring Boot backend via the K8s API.
 
+After the page crawl, PDF documents linked from the crawled pages are downloaded and their text is stored as further
+crawl pages (skipped when `MAX_PAGES` is 1). See `document-crawling-plan.md`.
+
 ## Environment Variables
 
 | Variable | Required | Default | Description |
@@ -9,6 +12,11 @@ Kubernetes Job that crawls a website and stores pages in PostgreSQL. Created pro
 | `CRAWL_JOB_ID` | yes | — | UUID of the crawl job to execute |
 | `MAX_DEPTH` | no | `5` | Maximum crawl depth |
 | `MAX_PAGES` | no | `2000` | Maximum number of pages to crawl |
+| `MAX_DOCUMENTS` | no | `200` | Maximum number of linked documents (PDF) to download per run |
+| `MAX_DOCUMENT_BYTES` | no | `26214400` | Maximum size of one document (25 MiB) |
+| `MAX_DOCUMENT_PAGES` | no | `300` | Maximum number of pages extracted from one PDF |
+| `DOCUMENT_TIMEOUT_SECONDS` | no | `60` | Download timeout for one document |
+| `DOCUMENTS_TOTAL_TIMEOUT_SECONDS` | no | `1800` | Time budget for the whole document pass |
 | `DB_HOST` | no | `127.0.0.1` | PostgreSQL host (K8s ConfigMap) |
 | `DB_PORT` | no | `5432` | PostgreSQL port |
 | `DB_NAME` | no | `chatbot` | Database name |
