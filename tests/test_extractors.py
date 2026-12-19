@@ -92,3 +92,22 @@ def test_broken_docx_is_permanent_error(tmp_path, limits):
     with pytest.raises(ExtractionError) as error:
         extract_document(path, DocumentFormat.DOCX, limits)
     assert error.value.transient is False
+
+
+SPREADSHEET_MARKDOWN = (
+    "## sample\n\n"
+    "| Druh | Částka | Platnost od |\n"
+    "| --- | --- | --- |\n"
+    "| Poplatek za psa činí | 500 Kč | 1.1.2026 |\n"
+    "| Svoz odpadu | 900 Kč | 1.1.2026 |"
+)
+
+
+@pytest.mark.parametrize(
+    ("file_name", "document_format"),
+    [("sample.xlsx", DocumentFormat.XLSX), ("sample.xls", DocumentFormat.XLS), ("sample.ods", DocumentFormat.ODS)],
+)
+def test_spreadsheet(fixtures_dir, limits, file_name, document_format):
+    document = extract_document(fixtures_dir / file_name, document_format, limits)
+
+    assert document.markdown == SPREADSHEET_MARKDOWN

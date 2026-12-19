@@ -16,6 +16,9 @@ class DocumentFormat(StrEnum):
     PDF = "pdf"
     DOCX = "docx"
     ODT = "odt"
+    XLSX = "xlsx"
+    XLS = "xls"
+    ODS = "ods"
     TXT = "txt"
     MD = "md"
     CSV = "csv"
@@ -41,6 +44,9 @@ FORMAT_SPECS: dict[DocumentFormat, FormatSpec] = {
     DocumentFormat.PDF: FormatSpec((".pdf",), FileSignature.PDF),
     DocumentFormat.DOCX: FormatSpec((".docx",), FileSignature.ZIP),
     DocumentFormat.ODT: FormatSpec((".odt",), FileSignature.ZIP),
+    DocumentFormat.XLSX: FormatSpec((".xlsx",), FileSignature.ZIP),
+    DocumentFormat.XLS: FormatSpec((".xls",), FileSignature.OLE),
+    DocumentFormat.ODS: FormatSpec((".ods",), FileSignature.ZIP),
     DocumentFormat.TXT: FormatSpec((".txt",), FileSignature.TEXT),
     DocumentFormat.MD: FormatSpec((".md", ".markdown"), FileSignature.TEXT),
     DocumentFormat.CSV: FormatSpec((".csv",), FileSignature.TEXT),

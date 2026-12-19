@@ -18,6 +18,7 @@ MAX_TABLE_COLUMNS = 100
 @dataclass(frozen=True)
 class TableRows:
     rows: list[list[str]]
+    rows_read: int  # including the empty rows that were dropped
     truncated: bool  # more rows than max_rows
 
 
@@ -25,9 +26,10 @@ def normalize_rows(rows: Iterable[Sequence[object]], max_rows: int) -> TableRows
     """Reads at most max_rows rows, formats the cells and drops empty rows and empty trailing columns."""
     read_rows = list(itertools.islice(rows, max_rows + 1))
     truncated = len(read_rows) > max_rows
-    formatted = [[format_cell(value) for value in row[:MAX_TABLE_COLUMNS]] for row in read_rows[:max_rows]]
+    read_rows = read_rows[:max_rows]
+    formatted = [[format_cell(value) for value in row[:MAX_TABLE_COLUMNS]] for row in read_rows]
     non_empty = [row for row in formatted if any(row)]
-    return TableRows(rows=_drop_empty_trailing_columns(non_empty), truncated=truncated)
+    return TableRows(rows=_drop_empty_trailing_columns(non_empty), rows_read=len(read_rows), truncated=truncated)
 
 
 def format_cell(value: object) -> str:

@@ -50,3 +50,10 @@ def test_table_to_markdown():
 
 def test_table_to_markdown_empty():
     assert table_to_markdown([]) == ""
+
+
+def test_normalize_rows_reports_rows_read_including_empty():
+    table = normalize_rows([["a"], [None], ["b"]], max_rows=10)
+
+    assert table.rows == [["a"], ["b"]]
+    assert table.rows_read == 3

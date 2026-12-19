@@ -8,3 +8,4 @@ pypdf[crypto]==6.21.1
 charset-normalizer==3.4.4
 mammoth==1.13.1
 odfdo==3.28.0
+python-calamine==0.11.0
