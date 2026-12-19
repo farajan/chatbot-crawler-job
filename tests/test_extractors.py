@@ -67,3 +67,28 @@ def test_empty_document_is_permanent_error(tmp_path, limits):
     with pytest.raises(ExtractionError) as error:
         extract_document(path, DocumentFormat.TXT, limits)
     assert error.value.transient is False
+
+
+def test_docx(fixtures_dir, limits):
+    document = extract_document(fixtures_dir / "sample.docx", DocumentFormat.DOCX, limits)
+
+    assert document.markdown.startswith("# Ceník poplatků 2026\n\nPoplatek za psa činí 500 Kč")
+    assert "## Úřední hodiny" in document.markdown
+    assert "Svoz odpadu| 900 Kč" in document.markdown
+
+
+def test_odt(fixtures_dir, limits):
+    document = extract_document(fixtures_dir / "sample.odt", DocumentFormat.ODT, limits)
+
+    assert document.markdown.startswith("# Ceník poplatků 2026\n\nPoplatek za psa činí 500 Kč")
+    assert "## Úřední hodiny" in document.markdown
+    assert "| Svoz odpadu     | 900 Kč   |" in document.markdown
+
+
+def test_broken_docx_is_permanent_error(tmp_path, limits):
+    path = tmp_path / "broken.docx"
+    path.write_bytes(b"PK\x03\x04 not really a zip")
+
+    with pytest.raises(ExtractionError) as error:
+        extract_document(path, DocumentFormat.DOCX, limits)
+    assert error.value.transient is False

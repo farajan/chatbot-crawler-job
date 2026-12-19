@@ -11,9 +11,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from app.document.extraction.model import ExtractedDocument, ExtractionLimits
+from app.document.extraction.opendocument import extract_odt
 from app.document.extraction.pdf import extract_pdf
 from app.document.extraction.plain_text import extract_csv, extract_plain_text
 from app.document.extraction.text import clean_text, shorten
+from app.document.extraction.word import extract_docx
 from app.document.formats import DocumentFormat
 from app.exception.document_exceptions import ExtractionError
 
@@ -21,6 +23,8 @@ Extractor = Callable[[Path, ExtractionLimits], ExtractedDocument]
 
 EXTRACTORS: dict[DocumentFormat, Extractor] = {
     DocumentFormat.PDF: extract_pdf,
+    DocumentFormat.DOCX: extract_docx,
+    DocumentFormat.ODT: extract_odt,
     DocumentFormat.TXT: extract_plain_text,
     DocumentFormat.MD: extract_plain_text,
     DocumentFormat.CSV: extract_csv,

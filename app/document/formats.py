@@ -14,6 +14,8 @@ from urllib.parse import parse_qsl, urlparse
 
 class DocumentFormat(StrEnum):
     PDF = "pdf"
+    DOCX = "docx"
+    ODT = "odt"
     TXT = "txt"
     MD = "md"
     CSV = "csv"
@@ -37,6 +39,8 @@ class FormatSpec:
 
 FORMAT_SPECS: dict[DocumentFormat, FormatSpec] = {
     DocumentFormat.PDF: FormatSpec((".pdf",), FileSignature.PDF),
+    DocumentFormat.DOCX: FormatSpec((".docx",), FileSignature.ZIP),
+    DocumentFormat.ODT: FormatSpec((".odt",), FileSignature.ZIP),
     DocumentFormat.TXT: FormatSpec((".txt",), FileSignature.TEXT),
     DocumentFormat.MD: FormatSpec((".md", ".markdown"), FileSignature.TEXT),
     DocumentFormat.CSV: FormatSpec((".csv",), FileSignature.TEXT),
