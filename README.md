@@ -2,8 +2,9 @@
 
 Kubernetes Job that crawls a website and stores pages in PostgreSQL. Created programmatically by a Spring Boot backend via the K8s API.
 
-After the page crawl, PDF documents linked from the crawled pages are downloaded and their text is stored as further
-crawl pages (skipped when `MAX_PAGES` is 1). See `document-crawling-plan.md`.
+After the page crawl, documents linked from the crawled pages are downloaded and their text is stored as further
+crawl pages (skipped when `MAX_PAGES` is 1 or `CRAWL_DOCUMENTS` is `false`). A failure of the documents never fails
+the job. Supported formats: PDF. See `document-formats-plan.md`.
 
 ## Environment Variables
 
@@ -12,11 +13,15 @@ crawl pages (skipped when `MAX_PAGES` is 1). See `document-crawling-plan.md`.
 | `CRAWL_JOB_ID` | yes | — | UUID of the crawl job to execute |
 | `MAX_DEPTH` | no | `5` | Maximum crawl depth |
 | `MAX_PAGES` | no | `2000` | Maximum number of pages to crawl |
-| `MAX_DOCUMENTS` | no | `200` | Maximum number of linked documents (PDF) to download per run |
+| `CRAWL_DOCUMENTS` | no | `true` | Download documents linked from crawled pages |
+| `MAX_DOCUMENTS` | no | `1000` | Maximum number of linked documents to download per run; new documents go first |
 | `MAX_DOCUMENT_BYTES` | no | `26214400` | Maximum size of one document (25 MiB) |
-| `MAX_DOCUMENT_PAGES` | no | `300` | Maximum number of pages extracted from one PDF |
-| `DOCUMENT_TIMEOUT_SECONDS` | no | `60` | Download timeout for one document |
-| `DOCUMENTS_TOTAL_TIMEOUT_SECONDS` | no | `1800` | Time budget for the whole document pass |
+| `MAX_DOCUMENT_UNPACKED_BYTES` | no | `104857600` | Maximum unpacked size of ZIP based formats (100 MiB) |
+| `MAX_DOCUMENT_PAGES` | no | `100` | Maximum number of PDF pages (or slides) extracted from one document |
+| `MAX_DOCUMENT_TABLE_ROWS` | no | `2000` | Maximum number of table rows read from one document |
+| `MAX_DOCUMENT_CHARACTERS` | no | `200000` | Maximum text length of one document |
+| `DOCUMENT_TIMEOUT_SECONDS` | no | `60` | Timeout for one document |
+| `DOCUMENTS_TOTAL_TIMEOUT_SECONDS` | no | `7200` | Time budget for the whole document pass (2 h) |
 | `DB_HOST` | no | `127.0.0.1` | PostgreSQL host (K8s ConfigMap) |
 | `DB_PORT` | no | `5432` | PostgreSQL port |
 | `DB_NAME` | no | `chatbot` | Database name |
@@ -32,6 +37,17 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python -m app.main
 ```
+
+## Tests
+
+Unit tests run without a database and without network:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+Test fixtures are generated from `tests/fixtures/source` by `tests/fixtures/generate.sh` (LibreOffice in Docker).
 
 ## Docker
 

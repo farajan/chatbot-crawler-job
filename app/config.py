@@ -27,11 +27,16 @@ class Settings(BaseSettings):
     max_depth: int = 5
     max_pages: int = 2000
 
-    max_documents: int = 200
+    # Documents linked from crawled pages (second pass, see document-formats-plan.md)
+    crawl_documents: bool = True
+    max_documents: int = 1000
     max_document_bytes: int = 25 * 1024 * 1024
-    max_document_pages: int = 300
+    max_document_unpacked_bytes: int = 100 * 1024 * 1024
+    max_document_pages: int = 100
+    max_document_table_rows: int = 2000
+    max_document_characters: int = 200_000
     document_timeout_seconds: float = 60
-    documents_total_timeout_seconds: float = 1800
+    documents_total_timeout_seconds: float = 2 * 60 * 60
 
     db_host: str = "127.0.0.1"
     db_port: int = 5432

@@ -1,192 +1,213 @@
 """
-Second crawl pass: download documents (PDF) linked from crawled pages and store their text as crawl pages.
+Second crawl pass: download the documents linked from crawled pages and store their text as crawl pages.
+
+Runs after the page crawl. One failed document is logged and skipped; it never stops the pass.
 """
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
+import time
 from collections import Counter
+from dataclasses import dataclass
+from enum import StrEnum
 from uuid import UUID
 
 from app.config import USER_AGENT, get_settings
 from app.db.crawl_page_repository import CrawlPageKey
+from app.document.downloader import DocumentDownloader
+from app.document.extraction import extract_document
+from app.document.extraction.model import ExtractedDocument, ExtractionLimits
+from app.document.file_check import check_file
+from app.document.links import DocumentLink
+from app.document.page_content import PageContent, to_page_content
+from app.document.storage_decision import KnownDocuments, StorageAction, StorageDecision, decide_storage
+from app.exception.document_exceptions import DocumentError
 from app.service.crawl_page_service import CrawlPageService, get_crawl_page_service
-from app.service.document_downloader import DocumentDownloader, DocumentDownloadError
-from app.service.pdf_extractor import PdfExtractionError, extract_pdf
-from app.service.url_utils import normalize_url
 
 logger = logging.getLogger("crawler")
 
-# The API truncates the summary to 8000 tokens before embedding it
-DOCUMENT_SUMMARY_MAX_CHARS = 20_000
+
+@dataclass(frozen=True)
+class DocumentCrawlSettings:
+    max_documents: int
+    total_timeout_seconds: float
+    document_timeout_seconds: float
+    max_document_bytes: int
+    max_unpacked_bytes: int
+    extraction: ExtractionLimits
 
 
-class _ExistingPages:
-    """
-    Stored documents keep their original URL, so they are matched by normalized URL
-    (a link may differ between runs in www., scheme, letter case or tracking params) and by content hash.
-    """
+class Outcome(StrEnum):
+    CREATED = "created"
+    UPDATED = "updated"
+    SEEN = "seen"
+    SKIPPED_LIMIT = "skipped_limit"
+    FAILED_TRANSIENT = "failed_transient"
+    FAILED_PERMANENT = "failed_permanent"
 
-    def __init__(self, keys: list[CrawlPageKey]) -> None:
-        self._by_url = {normalize_url(key.url): key.id for key in keys}
-        self._by_hash = {key.hash_content: key.id for key in keys}
 
-    def find_by_url(self, url: str) -> UUID | None:
-        return self._by_url.get(normalize_url(url))
+@dataclass(frozen=True)
+class DocumentResult:
+    outcome: Outcome
+    stored_page: CrawlPageKey | None = None  # created or updated page, so that the run knows its new hash
 
-    def find_by_hash(self, hash_content: str) -> UUID | None:
-        return self._by_hash.get(hash_content)
 
-    def add(self, crawl_page_id: UUID, url: str, hash_content: str) -> None:
-        self._by_url[normalize_url(url)] = crawl_page_id
-        self._by_hash[hash_content] = crawl_page_id
+class Deadline:
+    """End of the time budget of the whole pass."""
+
+    def __init__(self, at: float) -> None:
+        self._at = at
+
+    @classmethod
+    def after(cls, seconds: float) -> Deadline:
+        return cls(time.monotonic() + seconds)
+
+    def passed(self) -> bool:
+        return time.monotonic() >= self._at
+
+    def timeout(self, max_seconds: float) -> float:
+        """Time for the next step: at most max_seconds, never past the deadline."""
+        return max(0.0, min(max_seconds, self._at - time.monotonic()))
 
 
 class DocumentCrawlerService:
-    def __init__(self, crawl_page_service: CrawlPageService) -> None:
+    def __init__(self, crawl_page_service: CrawlPageService, settings: DocumentCrawlSettings) -> None:
         self._crawl_page_service = crawl_page_service
+        self._settings = settings
 
-    async def crawl(self, crawl_job_id: UUID, urls: list[str]) -> None:
-        settings = get_settings()
-        stats: Counter[str] = Counter(found=len(urls))
-        logger.info("Job %s | found %s document links", crawl_job_id, len(urls))
-        if not urls:
-            return
+    async def crawl(self, crawl_job_id: UUID, links: list[DocumentLink]) -> None:
+        logger.info("Job %s | found %s document links", crawl_job_id, len(links))
+        known = KnownDocuments(await self._crawl_page_service.find_keys(crawl_job_id))
+        deadline = Deadline.after(self._settings.total_timeout_seconds)
+        outcomes: Counter[Outcome] = Counter()
 
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + settings.documents_total_timeout_seconds
-        existing = _ExistingPages(await self._crawl_page_service.find_keys(crawl_job_id))
+        # New documents first, so that a site with more documents than the limit is covered after a few refreshes
+        links = sorted(links, key=lambda link: known.find_by_url(link.url) is not None)
 
-        async with DocumentDownloader(
-            user_agent=USER_AGENT,
-            max_bytes=settings.max_document_bytes,
-            timeout_seconds=settings.document_timeout_seconds,
-        ) as downloader:
-            for index, url in enumerate(urls):
-                existing_id = existing.find_by_url(url)
-                remaining = deadline - loop.time()
-                if index >= settings.max_documents or remaining <= 0:
-                    # Still linked from the site, so a stored version must not go stale
-                    stats["skipped_limit"] += 1
-                    if existing_id is not None:
-                        await self._crawl_page_service.mark_as_seen(existing_id)
-                        stats["seen"] += 1
-                    continue
+        async with DocumentDownloader(USER_AGENT, self._settings.max_document_bytes) as downloader:
+            for index, link in enumerate(links):
+                if index >= self._settings.max_documents or deadline.passed():
+                    result = await self._keep_fresh(known, link)
+                else:
+                    result = await self._crawl_document(crawl_job_id, link, known, downloader, deadline)
 
-                try:
-                    outcome = await self._process(
-                        crawl_job_id=crawl_job_id,
-                        url=url,
-                        existing_id=existing_id,
-                        existing=existing,
-                        downloader=downloader,
-                        timeout=min(settings.document_timeout_seconds, remaining),
-                        max_pages=settings.max_document_pages,
-                    )
-                    stats[outcome] += 1
-                except (DocumentDownloadError, PdfExtractionError, asyncio.TimeoutError) as e:
-                    transient = isinstance(e, asyncio.TimeoutError) or getattr(e, "transient", False)
-                    await self._handle_failure(crawl_job_id, url, existing_id, transient, repr(e), stats)
-                except Exception as e:
-                    logger.exception("Job %s | unexpected error while processing document %s", crawl_job_id, url)
-                    await self._handle_failure(crawl_job_id, url, existing_id, True, repr(e), stats)
+                if result.stored_page is not None:
+                    known.add(result.stored_page)
+                outcomes[result.outcome] += 1
+                logger.info("Job %s | document %s -> %s", crawl_job_id, link.url, result.outcome)
 
-        logger.info("Job %s | documents: %s", crawl_job_id, dict(stats))
+        logger.info("Job %s | documents: %s", crawl_job_id, dict(outcomes))
+        if has_high_failure_rate(outcomes):
+            logger.error("Job %s | most documents failed for a temporary reason: %s", crawl_job_id, dict(outcomes))
 
-    async def _process(
+    async def _crawl_document(
         self,
         crawl_job_id: UUID,
-        url: str,
-        existing_id: UUID | None,
-        existing: _ExistingPages,
+        link: DocumentLink,
+        known: KnownDocuments,
         downloader: DocumentDownloader,
-        timeout: float,
-        max_pages: int,
-    ) -> str:
-        document = await asyncio.wait_for(downloader.download(url), timeout=timeout)
+        deadline: Deadline,
+    ) -> DocumentResult:
         try:
-            extracted = await asyncio.to_thread(extract_pdf, document.path, max_pages)
+            document = await self._fetch(link, downloader, deadline.timeout(self._settings.document_timeout_seconds))
+            return await self._save(crawl_job_id, link, known, document)
+        except DocumentError as error:
+            return await self._handle_failure(crawl_job_id, link, known, error)
+        except Exception as error:
+            logger.exception("Job %s | unexpected error while processing document %s", crawl_job_id, link.url)
+            return await self._handle_failure(crawl_job_id, link, known, DocumentError(repr(error), transient=True))
+
+    async def _fetch(self, link: DocumentLink, downloader: DocumentDownloader, timeout_seconds: float) -> ExtractedDocument:
+        downloaded = await downloader.download(link.url, timeout_seconds)
+        try:
+            document_format = check_file(downloaded, link.format, self._settings.max_unpacked_bytes)
+            return await asyncio.to_thread(extract_document, downloaded.path, document_format, self._settings.extraction)
         finally:
-            document.path.unlink(missing_ok=True)
+            downloaded.path.unlink(missing_ok=True)
 
-        if not extracted.text:
-            raise PdfExtractionError("no text (scanned document?)")
-        if extracted.extracted_pages < extracted.total_pages:
-            logger.warning(
-                "Job %s | document %s has %s pages, extracted first %s",
-                crawl_job_id,
-                url,
-                extracted.total_pages,
-                extracted.extracted_pages,
-            )
+    async def _save(
+        self,
+        crawl_job_id: UUID,
+        link: DocumentLink,
+        known: KnownDocuments,
+        document: ExtractedDocument,
+    ) -> DocumentResult:
+        if document.truncated:
+            logger.warning("Job %s | document %s was shortened to fit the limits", crawl_job_id, link.url)
+        content = to_page_content(document)
+        decision = decide_storage(known, link.url, content.hash)
+        return await self._store(crawl_job_id, link, content, decision)
 
-        markdown_content = extracted.text
-        hash_content = hashlib.sha256(markdown_content.encode("utf-8")).hexdigest()
-        content_summary = _build_summary(extracted.title, markdown_content)
+    async def _store(
+        self,
+        crawl_job_id: UUID,
+        link: DocumentLink,
+        content: PageContent,
+        decision: StorageDecision,
+    ) -> DocumentResult:
+        match decision.action:
+            case StorageAction.CREATE:
+                page = await self._crawl_page_service.create_document(crawl_job_id, link.url, content)
+                return DocumentResult(Outcome.CREATED, CrawlPageKey(page.id, page.url, page.hash_content))
+            case StorageAction.UPDATE:
+                await self._crawl_page_service.update_document(decision.crawl_page_id, content)
+                return DocumentResult(Outcome.UPDATED, CrawlPageKey(decision.crawl_page_id, link.url, content.hash))
+            case StorageAction.MARK_SEEN:
+                await self._crawl_page_service.mark_as_seen(decision.crawl_page_id)
+                return DocumentResult(Outcome.SEEN)
 
-        if existing_id is not None:
-            changed = await self._crawl_page_service.update_document(
-                crawl_page_id=existing_id,
-                markdown_content=markdown_content,
-                content_summary=content_summary,
-                hash_content=hash_content,
-            )
-            outcome = "updated" if changed else "seen"
-        elif (duplicate_id := existing.find_by_hash(hash_content)) is not None:
-            # Same document under another URL; mark it seen instead of skipping, otherwise it would go stale
-            await self._crawl_page_service.mark_as_seen(duplicate_id)
-            outcome = "seen"
-        else:
-            crawl_page = await self._crawl_page_service.create_document(
-                crawl_job_id=crawl_job_id,
-                url=url,
-                markdown_content=markdown_content,
-                content_summary=content_summary,
-                hash_content=hash_content,
-            )
-            existing.add(crawl_page.id, url, hash_content)
-            outcome = "created"
-
-        logger.info(
-            "Job %s | document %s -> %s (pages=%s, size=%s, len=%s)",
-            crawl_job_id,
-            url,
-            outcome,
-            extracted.extracted_pages,
-            document.size,
-            len(markdown_content),
-        )
-        return outcome
+    async def _keep_fresh(self, known: KnownDocuments, link: DocumentLink) -> DocumentResult:
+        """Over the limit, but still linked from the site: a stored version must not go stale."""
+        existing = known.find_by_url(link.url)
+        if existing is not None:
+            await self._crawl_page_service.mark_as_seen(existing.id)
+        return DocumentResult(Outcome.SKIPPED_LIMIT)
 
     async def _handle_failure(
         self,
         crawl_job_id: UUID,
-        url: str,
-        existing_id: UUID | None,
-        transient: bool,
-        reason: str,
-        stats: Counter[str],
-    ) -> None:
-        logger.warning(
-            "Job %s | document %s failed (%s): %s",
-            crawl_job_id,
-            url,
-            "transient" if transient else "permanent",
-            reason,
-        )
-        stats["failed_transient" if transient else "failed_permanent"] += 1
-        # A temporary failure does not mean the document disappeared; keep the stored version fresh.
-        # After a permanent failure it goes stale on its own via last_seen_at.
-        if transient and existing_id is not None:
-            await self._crawl_page_service.mark_as_seen(existing_id)
-            stats["seen"] += 1
+        link: DocumentLink,
+        known: KnownDocuments,
+        error: DocumentError,
+    ) -> DocumentResult:
+        kind = "transient" if error.transient else "permanent"
+        logger.warning("Job %s | document %s failed (%s): %s", crawl_job_id, link.url, kind, error)
+        if not error.transient:
+            # The document is gone or unreadable; a stored version goes stale on its own
+            return DocumentResult(Outcome.FAILED_PERMANENT)
+
+        # A temporary failure does not mean the document disappeared
+        existing = known.find_by_url(link.url)
+        if existing is not None:
+            await self._crawl_page_service.mark_as_seen(existing.id)
+        return DocumentResult(Outcome.FAILED_TRANSIENT)
 
 
-def _build_summary(title: str | None, text: str) -> str:
-    excerpt = text[:DOCUMENT_SUMMARY_MAX_CHARS]
-    return f"{title}\n\n{excerpt}" if title else excerpt
+def has_high_failure_rate(outcomes: Counter[Outcome]) -> bool:
+    """
+    More than half of the processed documents failed for a temporary reason (environment, network, a bug).
+    Dead links and broken files are the website's problem, so they do not count.
+    """
+    processed = sum(count for outcome, count in outcomes.items() if outcome is not Outcome.SKIPPED_LIMIT)
+    return processed > 0 and outcomes[Outcome.FAILED_TRANSIENT] * 2 > processed
 
 
 def get_document_crawler_service(crawl_page_service: CrawlPageService | None = None) -> DocumentCrawlerService:
-    return DocumentCrawlerService(crawl_page_service=crawl_page_service or get_crawl_page_service())
+    settings = get_settings()
+    return DocumentCrawlerService(
+        crawl_page_service=crawl_page_service or get_crawl_page_service(),
+        settings=DocumentCrawlSettings(
+            max_documents=settings.max_documents,
+            total_timeout_seconds=settings.documents_total_timeout_seconds,
+            document_timeout_seconds=settings.document_timeout_seconds,
+            max_document_bytes=settings.max_document_bytes,
+            max_unpacked_bytes=settings.max_document_unpacked_bytes,
+            extraction=ExtractionLimits(
+                max_pages=settings.max_document_pages,
+                max_table_rows=settings.max_document_table_rows,
+                max_characters=settings.max_document_characters,
+                command_timeout_seconds=settings.document_timeout_seconds,
+            ),
+        ),
+    )

@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import List, Optional
 from urllib.parse import urlparse
+from uuid import UUID
 
 from bs4 import BeautifulSoup
 from crawl4ai import AsyncWebCrawler, CrawlerRunConfig
@@ -25,8 +26,9 @@ from app.domin.crawl_job import CrawlJobState
 from app.service.crawl_job_finder_service import get_crawl_job_finder_service, CrawlJobFinderService
 from app.service.crawl_job_service import CrawlJobService, get_crawl_job_service
 from app.service.crawl_page_service import CrawlPageService, get_crawl_page_service
+from app.document.formats import DOCUMENT_EXTENSIONS
+from app.document.links import DocumentLink, DocumentLinkCollector
 from app.service.document_crawler_service import DocumentCrawlerService, get_document_crawler_service
-from app.service.document_links import DocumentLinkCollector
 
 
 logger = logging.getLogger("crawler")
@@ -85,7 +87,11 @@ BLOCKED_ASSET_EXTENSIONS = (
     "ai",
 )
 
-_asset_ext_pattern = "|".join(BLOCKED_ASSET_EXTENSIONS)
+# Supported documents are downloaded by the second pass, never opened in the browser
+_DOCUMENT_EXTENSIONS = tuple(extension.removeprefix(".") for extension in DOCUMENT_EXTENSIONS)
+_BLOCKED_EXTENSIONS = tuple(dict.fromkeys(BLOCKED_ASSET_EXTENSIONS + _DOCUMENT_EXTENSIONS))
+
+_asset_ext_pattern = "|".join(_BLOCKED_EXTENSIONS)
 # Block if extension is on the path, inside a query value, or the endpoint name
 # is a common binary handler (e.g., image.php?img=123 with no extension).
 BLOCKED_ASSET_REGEX = re.compile(
@@ -238,7 +244,7 @@ class CrawlerService:
         seed_url = str(crawl_job.url)
         normalized_seed_url = normalize_url_for_deep_crawl(seed_url, seed_url) or seed_url
         # A non-recursive job crawls only the given page, without the documents it links to
-        crawl_documents = crawl_config.max_pages > 1
+        crawl_documents = settings.crawl_documents and crawl_config.max_pages > 1
         document_links = DocumentLinkCollector()
 
         try:
@@ -261,7 +267,7 @@ class CrawlerService:
                     hash_content = hashlib.sha256(normalized_html.encode("utf-8")).hexdigest()
                     depth = int(result.metadata.get("depth", 0)) if result.metadata else 0
                     if crawl_documents:
-                        document_links.add_from_result(result)
+                        document_links.add_links_from(result)
 
                     await self._crawl_page_service.process(
                         crawl_job_id=crawl_job.id,
@@ -290,7 +296,7 @@ class CrawlerService:
 
             # After the browser is closed; documents are downloaded over plain HTTP
             if crawl_documents:
-                await self._document_crawler_service.crawl(crawl_job.id, list(document_links.links.values()))
+                await self._crawl_documents(crawl_job.id, document_links.links)
 
             await self._crawl_job_service.mark_as_crawled(crawl_job)
         except Exception:
@@ -299,6 +305,13 @@ class CrawlerService:
             except Exception:  # pragma: no cover - defensive logging
                 logger.exception("Failed to update crawl_job %s after error", crawl_job.id)
             raise
+
+    async def _crawl_documents(self, crawl_job_id: UUID, links: list[DocumentLink]) -> None:
+        """Documents are an addition to the page crawl: their failure must not fail the job."""
+        try:
+            await self._document_crawler_service.crawl(crawl_job_id, links)
+        except Exception:
+            logger.exception("Job %s | document crawl failed, the crawled pages are kept", crawl_job_id)
 
 
 def get_crawler_service(

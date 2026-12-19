@@ -143,7 +143,7 @@ ostatní services, výjimky v `app/exception/` podle konvence repa, nastavení v
 app/exception/document_exceptions.py
                         DocumentError(transient), DownloadError, FileCheckError, ExtractionError
 
-app/config.py           + DocumentCrawlSettings (limity průchodu 2) a ExtractionLimits sestavené z Settings
+app/config.py           + nové env proměnné (limity průchodu 2, vypínač CRAWL_DOCUMENTS)
 
 app/document/
   formats.py            DocumentFormat, FileSignature, tabulka FORMAT_SPECS, format_from_url()
@@ -536,7 +536,7 @@ async def _fetch(self, link, downloader, timeout_seconds) -> ExtractedDocument:
   chyba webu, ne naše. **Jen ERROR v logu, job dál končí `CRAWLED`** (rozhodnutí 9).
 - `Deadline` (konec časového rozpočtu, `passed()`, `timeout(max_seconds)`), `Outcome`, `DocumentResult`
   a `has_high_failure_rate` jsou malé věci v souboru orchestrátoru; jinde se nepoužívají.
-- `self._settings` je `DocumentCrawlSettings` z `app/config.py`, sestavený jednou v
+- `self._settings` je `DocumentCrawlSettings` (v souboru orchestrátoru, aby `config.py` nezávisel na `app/document`), sestavený jednou v
   `get_document_crawler_service()` z `get_settings()`.
 
 ### 5.9 `crawler_service.py`

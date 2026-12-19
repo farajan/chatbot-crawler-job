@@ -11,6 +11,7 @@ from uuid_utils import uuid7
 import logging
 
 from app.db.crawl_page_repository import CrawlPageKey, CrawlPageRepository, get_crawl_page_repository
+from app.document.page_content import PageContent
 from app.domin.crawl_page import CrawlPage
 from app.service.url_utils import normalize_url, should_skip_url
 
@@ -107,49 +108,29 @@ class CrawlPageService:
     async def find_keys(self, crawl_job_id: UUID) -> list[CrawlPageKey]:
         return await self._repository.find_keys_by_job(crawl_job_id)
 
-    async def create_document(
-        self,
-        crawl_job_id: UUID,
-        url: str,
-        markdown_content: str,
-        content_summary: str | None,
-        hash_content: str,
-    ) -> CrawlPage:
+    async def create_document(self, crawl_job_id: UUID, url: str, content: PageContent) -> CrawlPage:
         """Documents have no HTML, so they are stored as already cleaned and the API skips HtmlCleaner."""
         return await self.create(
             crawl_job_id=crawl_job_id,
             url=url,
             is_root=False,
             html_content="",
-            markdown_content=markdown_content,
-            content_summary=content_summary,
-            hash_content=hash_content,
-            cleaned_markdown_content=markdown_content,
-            hash_content_at_cleaning=hash_content,
+            markdown_content=content.markdown,
+            content_summary=content.summary,
+            hash_content=content.hash,
+            cleaned_markdown_content=content.markdown,
+            hash_content_at_cleaning=content.hash,
         )
 
-    async def update_document(
-        self,
-        crawl_page_id: UUID,
-        markdown_content: str,
-        content_summary: str | None,
-        hash_content: str,
-    ) -> bool:
-        """Returns True when the content changed, False when the document was only marked as seen."""
+    async def update_document(self, crawl_page_id: UUID, content: PageContent) -> None:
+        """The URL stays as it was first stored."""
         existing = await self._get_by_id(crawl_page_id)
-        if existing.hash_content == hash_content:
-            existing.mark_as_seen()
-            await self.update(existing)
-            return False
-
-        content_summary = content_summary if content_summary and content_summary.strip() else None
         existing.update_document(
-            markdown_content=markdown_content,
-            content_summary=content_summary,
-            hash_content=hash_content,
+            markdown_content=content.markdown,
+            content_summary=content.summary,
+            hash_content=content.hash,
         )
         await self._repository.update_document(existing)
-        return True
 
     async def mark_as_seen(self, crawl_page_id: UUID) -> None:
         existing = await self._get_by_id(crawl_page_id)
