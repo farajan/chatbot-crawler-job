@@ -76,7 +76,7 @@ def test_docx(fixtures_dir, limits):
 
     assert document.markdown.startswith("# Ceník poplatků 2026\n\nPoplatek za psa činí 500 Kč")
     assert "## Úřední hodiny" in document.markdown
-    assert "Svoz odpadu| 900 Kč" in document.markdown
+    assert "| Svoz odpadu | 900 Kč |" in document.markdown
 
 
 def test_odt(fixtures_dir, limits):
@@ -156,18 +156,19 @@ def test_rtf_with_windows_1250_code_page(tmp_path, limits):
     assert document.markdown == SAMPLE_SENTENCE
 
 
-requires_catdoc = pytest.mark.skipif(shutil.which("catdoc") is None, reason="catdoc is not installed")
+requires_antiword = pytest.mark.skipif(shutil.which("antiword") is None, reason="antiword is not installed")
 
 
-@requires_catdoc
+@requires_antiword
 def test_doc(fixtures_dir, limits):
     document = extract_document(fixtures_dir / "sample.doc", DocumentFormat.DOC, limits)
 
     assert document.markdown.startswith("Ceník poplatků 2026")
     assert SAMPLE_SENTENCE in document.markdown
+    assert "|Svoz odpadu |900 Kč |" in document.markdown
 
 
-@requires_catdoc
+@requires_antiword
 def test_broken_doc_is_permanent_error(tmp_path, limits):
     path = tmp_path / "broken.doc"
     path.write_bytes(bytes.fromhex("D0CF11E0A1B11AE1") + b"\x00" * 100)
@@ -177,9 +178,17 @@ def test_broken_doc_is_permanent_error(tmp_path, limits):
     assert error.value.transient is False
 
 
-def test_missing_catdoc_is_transient_error(fixtures_dir, limits, monkeypatch):
+def test_missing_antiword_is_transient_error(fixtures_dir, limits, monkeypatch):
     monkeypatch.setenv("PATH", "")
 
     with pytest.raises(ExtractionError) as error:
         extract_document(fixtures_dir / "sample.doc", DocumentFormat.DOC, limits)
     assert error.value.transient is True
+
+
+def test_antiword_table_padding_is_removed():
+    from app.document.extraction.legacy_word import tidy_antiword_output
+
+    raw = "Ceník\n\n|Služba      |Cena     |\n|           |         |\n[pic]\n-----------------------\n[1] Poznámka\n"
+
+    assert tidy_antiword_output(raw) == "Ceník\n\n|Služba |Cena |\n\n\n\n[1] Poznámka\n"

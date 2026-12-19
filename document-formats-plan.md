@@ -8,12 +8,12 @@
 | # | Otázka | Rozhodnutí |
 |---|---|---|
 | 1 | Které formáty? | **PDF, DOCX, DOC, XLSX, XLS, ODS, ODT, PPTX, RTF, TXT, MD, CSV.** Ne: ODP (0 odkazů v datech), ZIP, XML, JSON, obrázky. |
-| 2 | Knihovny? | Jedna osvědčená knihovna na formát, malé, s permisivní licencí (1, „Výběr knihoven“): `pypdf` (PDF), `mammoth` (DOCX), `python-calamine` (**XLSX, XLS i ODS jednou knihovnou**), `python-pptx` (PPTX), `odfdo` (ODT), `striprtf` (RTF), `charset-normalizer` (kódování textu); pro DOC systémový `catdoc`. **Ne `markitdown`** ani jiné velké frameworky. |
+| 2 | Knihovny? | Jedna osvědčená knihovna na formát, malé, s permisivní licencí (1, „Výběr knihoven“): `pypdfium2` (PDF), `mammoth` + `markdownify` (DOCX), `python-calamine` (**XLSX, XLS i ODS jednou knihovnou**), `python-pptx` (PPTX), `odfdo` (ODT), `striprtf` (RTF), `charset-normalizer` (kódování textu); pro DOC systémový `antiword` (viz 12). **Ne `markitdown`** ani jiné velké frameworky. |
 | 3 | Přestavět i kód v1 (PDF)? | **Ano.** PDF se stane jedním z extractorů ve stejné struktuře, jinak by v repu byly dva styly. |
 | 4 | Testy? | **Unit testy (pytest) pro čisté části, bez DB a sítě.** Mění rozhodnutí 6 z v1. |
 | 5 | Limit textu jednoho dokumentu? | **`MAX_DOCUMENT_CHARACTERS = 200 000`** (asi 50–60 hustých stran PDF), sladěné s `MAX_DOCUMENT_PAGES = 100` a `MAX_DOCUMENT_TABLE_ROWS = 2 000`. Odůvodnění v 1, „Limit podle RAG v `chatbot-api`“. |
 | 6 | Kdy nasadit? | Až po vyřešení `PROCESSING_FAILED` z lokálního testu v1 (job `019ccd98-…`, 2026-10-18). Test s API až na pokyn. |
-| 7 | Které chyby jsou trvalé? | Trvalá chyba nechá existující záznam zastarat, takže zmizí z chatbota. **Trvalé jen chyby dokumentu** (rozbitý, šifrovaný, bez textu, špatný formát, 404). **Chyby prostředí jsou dočasné** (chybí `catdoc`, timeout, `MemoryError`, neočekávaná výjimka). Viz 6. |
+| 7 | Které chyby jsou trvalé? | Trvalá chyba nechá existující záznam zastarat, takže zmizí z chatbota. **Trvalé jen chyby dokumentu** (rozbitý, šifrovaný, bez textu, špatný formát, 404). **Chyby prostředí jsou dočasné** (chybí `antiword`, timeout nebo pád procesu extrakce, `MemoryError`, neočekávaná výjimka). Viz 6 a 12. |
 | 8 | Odkaz `.doc`, ale soubor je RTF? | Na českých webech časté („Uložit jako RTF“ s původní příponou). **Rozhoduje obsah souboru, pokud je jednoznačný** (`resolve_format`, 5.4). |
 | 9 | Smí dokumenty shodit job? | **Ne, nikdy.** Když se povede procházení webu, job skončí `CRAWLED`. `CRAWLING_FAILED` by znamenal, že API nezpracuje ani HTML stránky a po 3 pokusech přestane web obnovovat. Selhání dokumentů je vidět v logu (ERROR při vysoké chybovosti). Viz 7. **Potvrzeno.** |
 | 10 | Víc dokumentů, než je limit? | **Nové dokumenty dopředu** (jeden `sorted`), limit `MAX_DOCUMENTS` 1 000 a čas na dokumenty 2 h. Web se tak pokryje během několika refreshů. **Potvrzeno.** |
@@ -40,7 +40,7 @@ Staré DOC/XLS jsou stejně časté jako DOCX/XLSX (české obecní weby), RTF p
 **Ověřeno na vzorových souborech s češtinou:**
 - `mammoth.convert_to_html` (DOCX): nadpisy, odstavce i tabulky OK. Obrázky ve výchozím stavu vkládá jako base64
   do HTML, **musí se vypnout**, jinak by text nafoukly.
-- `crawl4ai.html2text` (už v image): HTML → markdown stejně jako u HTML stránek.
+- `markdownify` (MIT): HTML → markdown u DOCX. Původně `crawl4ai.html2text`, ale jeho import stojí ~2 s na proces extrakce (12).
 - `odfdo.Document.to_markdown()` (ODT): čistý markdown. `odfdo` 3.28 vyžaduje `lxml>=4.9.4,<7`, crawler
   má 5.4 → OK.
 - `python-calamine` 0.11 (XLSX, XLS, ODS): XLS i s datumy OK, nafouknutý ODS (viz níže) přečte okamžitě jako
@@ -49,7 +49,7 @@ Staré DOC/XLS jsou stejně časté jako DOCX/XLSX (české obecní weby), RTF p
 - `python-pptx`, `striprtf` (s kódovou stránkou `cp1250`): OK.
 - **`chardet` (už v image) určil cp1250 jako Windows-1252 → rozbitá diakritika.** `charset-normalizer`
   (už v image přes `requests`, 3.4.4) určil UTF-8, cp1250 i ISO-8859-2 správně.
-- **DOC:** `antiword` i `catdoc` na reálném českém DOC z `mestocernosice.cz` (22 stran) zvládly diakritiku.
+- **DOC (původní test, překonán v 12):** `antiword` i `catdoc` na reálném českém DOC z `mestocernosice.cz` (22 stran) zvládly diakritiku.
   `catdoc` dává čisté odstavce, `antiword` zarovnává mezerami podle layoutu. `catdoc` v Ubuntu noble:
   675 kB, závisí jen na `libc6`.
 - **Tabulky lžou o své velikosti.** ODS s 8 kB se tváří jako 1024 × 1 048 572 buněk (LibreOffice ukládá
@@ -67,13 +67,13 @@ Staré DOC/XLS jsou stejně časté jako DOCX/XLSX (české obecní weby), RTF p
 
 | Formát | Volba | Licence | Proč ne alternativa |
 |---|---|---|---|
-| PDF | `pypdf` 6.21.1 (z v1) | BSD-3 | `PyMuPDF` je AGPL (riziko pro SaaS); `pdfplumber` pomalejší, pro text nepřináší víc. Upgrade na 7.x samostatně: změnil by text → hash → přepočet všech PDF v API. |
+| PDF | `pypdfium2` 5.15.2 (PDFium z Chromu) | Apache-2.0 / BSD-3 | `pypdf` (i 7.x) rozděluje česká slova („Redak ční“) a je 10–20× pomalejší; `pdfminer.six`/`pdfplumber` 30–70× pomalejší; `PyMuPDF` je AGPL. Viz 12. |
 | DOCX | `mammoth` | BSD-2 | `python-docx` nedává HTML ani markdown, převod nadpisů a tabulek bychom psali sami. Markdown výstup `mammoth` je deprecated, proto cesta přes HTML. |
 | XLSX, XLS, ODS | `python-calamine` (2,4 MB, Rust) | MIT | Jedna knihovna místo tří (`openpyxl` + `xlrd` + `odfdo`), sama řeší nafouknuté tabulky, nepoužívá Python XML parsery (odpadá `defusedxml`). Používá ji i `pandas` jako engine. |
 | PPTX | `python-pptx` | MIT | Standard, jiná rozumná volba není. |
 | ODT | `odfdo` | Apache-2.0 | Má `to_markdown()`. `pandoc` by znamenal velký binární balíček v image. |
 | RTF | `striprtf` | BSD-3 | `pandoc` (velký). Pro text stačí. |
-| DOC | `catdoc` (apt, 675 kB) | GPL-2, volaný jako externí program | `antiword` horší odstavce; LibreOffice headless stovky MB. |
+| DOC | `antiword` (apt, 589 kB) | GPL-2, volaný jako externí program | `catdoc` vypisuje binární smetí a ztrácí text, má neopravené CVE; LibreOffice headless +311 MB a ~300× pomalejší. Viz 12. |
 | kódování | `charset-normalizer` | MIT | `chardet` určil češtinu v cp1250 špatně. |
 
 **Zamítnuté frameworky:**
@@ -113,7 +113,7 @@ Zvolené knihovny dohromady pod 10 MB.
 5. **Závislosti explicitně.** Limity přichází parametrem (`ExtractionLimits`), `get_settings()` se volá jen
    v továrních funkcích (`get_document_crawler_service`), ne hluboko v kódu.
 6. **Vyměnitelnost.** Každý extractor je funkce se stejnou signaturou `(Path, ExtractionLimits) -> ExtractedDocument`
-   v jedné tabulce. Převod HTML → markdown je na jednom místě (`html_to_markdown`), stejně tak dekódování textu.
+   v jedné tabulce. Převod HTML → markdown je na jednom místě (`word.html_to_markdown`), stejně tak dekódování textu.
 7. **Znovupoužití místo duplicit:** jedna tabulka formátů (`FORMAT_SPECS`) pro sběr odkazů, kontrolu souboru
    i blokaci v BFS. Extractory mají vlastní tabulku (`EXTRACTORS`), aby sběr odkazů netahal těžké knihovny;
    test hlídá, že obě tabulky obsahují stejné formáty;
@@ -156,11 +156,14 @@ app/document/
   extraction/
     __init__.py         extract_document(path, format, limits) + tabulka EXTRACTORS
     model.py            ExtractionLimits, ExtractedDocument
-    text.py             clean_text, shorten, html_to_markdown, decode_text
+    text.py             clean_text, shorten, decode_text
     tables.py           TableRows, format_cell, normalize_rows, table_to_markdown, MAX_TABLE_COLUMNS
-    pdf.py              extract_pdf                       pypdf (z v1)
-    word.py             extract_docx                      mammoth → html_to_markdown
-    legacy_word.py      extract_doc                       catdoc
+    pdf.py              extract_pdf, readable_text        pypdfium2
+    word.py             extract_docx, html_to_markdown    mammoth → markdownify
+    legacy_word.py      extract_doc, tidy_antiword_output antiword
+    worker.py           proces extrakce jednoho dokumentu (python -m), protokol JSON
+    isolation.py        extract_in_child_process          worker v podprocesu s timeoutem
+  child_process.py      run_child_process                 obecný podproces s timeoutem a zabitím skupiny
     opendocument.py     extract_odt                       odfdo
     spreadsheet.py      extract_spreadsheet (XLSX, XLS, ODS)  python-calamine → tables
     presentation.py     extract_pptx                      python-pptx
@@ -307,7 +310,6 @@ class ExtractionLimits:
     max_pages: int                  # PDF stránky, PPTX snímky
     max_table_rows: int             # přečtené řádky tabulek v celém dokumentu
     max_characters: int             # celý dokument
-    command_timeout_seconds: float  # externí program (catdoc)
 
 
 @dataclass(frozen=True)
@@ -340,8 +342,7 @@ EXTRACTORS: dict[DocumentFormat, Extractor] = {
 
 
 def extract_document(path: Path, document_format: DocumentFormat, limits: ExtractionLimits) -> ExtractedDocument:
-    """CPU-bound; run it via asyncio.to_thread."""
-    extracted = _run_extractor(EXTRACTORS[document_format], path, limits)
+    extracted = _run_extractor(load_extractor(document_format), path, limits)
     markdown = clean_text(extracted.markdown)
     if not markdown:
         raise ExtractionError("document contains no text")
@@ -356,8 +357,7 @@ def extract_document(path: Path, document_format: DocumentFormat, limits: Extrac
 
 - `_run_extractor` rozdělí výjimky na dvě skupiny. Extractory tak nemusí mít vlastní `try/except` a zůstanou
   krátké:
-  - **chyby prostředí** (`OSError` včetně chybějícího `catdoc`, `subprocess.SubprocessError` včetně timeoutu,
-    `MemoryError`) → `ExtractionError(transient=True)`;
+  - **chyby prostředí** (`OSError` včetně chybějícího `antiword`, `MemoryError`) → `ExtractionError(transient=True)`;
   - ostatní (knihovna dokument nepřečetla) → `ExtractionError(transient=False)`.
 - Čištění a zkrácení se dělá **jednou tady**, ne v každém extractoru. `clean_text` dělá **přesně to, co `_clean`
   ve v1** (odstraní `\x00` a osamocené surrogates, ořízne okraje), nic víc. Jinak by se změnil hash všech už
@@ -369,8 +369,6 @@ def extract_document(path: Path, document_format: DocumentFormat, limits: Extrac
 - `text.py`:
   - `clean_text(text)`
   - `shorten(text, max_characters)`
-  - `html_to_markdown(html)`: obal nad `crawl4ai.html2text` (`body_width=0`, `ignore_images=True`). Jediné
-    místo, které závisí na interním modulu crawl4ai; při upgradu crawl4ai se vymění za `markdownify`.
   - `decode_text(data)`: nejdřív striktní UTF-8 (i s BOM), jinak `charset_normalizer.from_bytes(...).best()`,
     jinak `cp1250` s `errors="replace"`.
 - `tables.py`:
@@ -391,9 +389,9 @@ přečte 100× víc.
 
 | Formát | Funkce | Jak |
 |---|---|---|
-| PDF | `extract_pdf` | Kód v1 (`pypdf`, `decrypt("")`, prvních `max_pages` stránek, titulek z metadat). |
-| DOCX | `extract_docx` | `mammoth.convert_to_html(file, convert_image=<vynechat obrázky>)` → `html_to_markdown`. |
-| DOC | `extract_doc` | `subprocess.run(["catdoc", "-d", "utf-8", "-w", path], timeout=limits.command_timeout_seconds, check=True)`. Bez shellu. Chybějící `catdoc` (`FileNotFoundError`) i timeout jsou chyby prostředí → dočasné. |
+| PDF | `extract_pdf` | `pypdfium2`: prvních `max_pages` stránek přes `get_text_range()`, `readable_text` (spojí slova rozdělená na konci řádku, `\r\n` → `\n`, bez řídicích a symbolových znaků), titulek z metadat. |
+| DOCX | `extract_docx` | `mammoth.convert_to_html(file, convert_image=<vynechat obrázky>)` → `markdownify` (první řádek tabulky jako hlavička, bez escapování). |
+| DOC | `extract_doc` | `antiword -m UTF-8.txt -w 0` (seznam argumentů, bez shellu), pak `tidy_antiword_output` (odstraní výplň tabulek mezerami, `[pic]`, řádky jen z `-`/`\|`). Pád na signál a chybějící mapovací soubor → dočasné; ostatní nenulový exit → trvalé. |
 | ODT | `extract_odt` | `odfdo.Document(path).to_markdown()`. |
 | XLSX, XLS, ODS | `extract_spreadsheet` | `CalamineWorkbook.from_path(path)`, list po listu → `Sheet`. Datumy vrací jako `datetime.date`, nafouknuté tabulky řeší knihovna (viz 1). |
 | PPTX | `extract_pptx` | Prvních `max_pages` snímků: `## Snímek N`, text tvarů, tabulky přes `table_to_markdown`, poznámky. |
@@ -515,11 +513,12 @@ async def _crawl_document(self, crawl_job_id, link, known, downloader, deadline)
     return await self._store(crawl_job_id, link, content, decision)
 
 
-async def _fetch(self, link, downloader, timeout_seconds) -> ExtractedDocument:
-    downloaded = await downloader.download(link.url, timeout_seconds)
+async def _fetch(self, link, downloader, deadline) -> ExtractedDocument:
+    downloaded = await downloader.download(link.url, deadline.timeout(self._settings.document_timeout_seconds))
     try:
         document_format = check_file(downloaded, link.format, self._settings.max_unpacked_bytes)
-        return await asyncio.to_thread(extract_document, downloaded.path, document_format, self._settings.extraction)
+        return await extract_in_child_process(downloaded.path, document_format, self._settings.extraction,
+                                              deadline.timeout(self._settings.document_timeout_seconds))
     finally:
         downloaded.path.unlink(missing_ok=True)
 ```
@@ -574,7 +573,7 @@ async def _fetch(self, link, downloader, timeout_seconds) -> ExtractedDocument:
 | `MAX_DOCUMENT_CHARACTERS` | **200 000** | text jednoho dokumentu (kredity v API, odůvodnění v 1) |
 | `MAX_DOCUMENT_UNPACKED_BYTES` | 104 857 600 (100 MiB) | rozbalená velikost ZIP formátů |
 
-Timeout `catdoc` (`ExtractionLimits.command_timeout_seconds`) = `DOCUMENT_TIMEOUT_SECONDS`, žádná další proměnná.
+`DOCUMENT_TIMEOUT_SECONDS` platí zvlášť pro stažení a zvlášť pro extrakci (proces extrakce se po něm zabije i s `antiword`), nikdy ne přes 2h limit průchodu. Žádná další proměnná.
 
 **Proč 1 000 dokumentů a 2 h:**
 - Lokální test v1 našel na Černošicích 285 PDF už při `MAX_PAGES=100`; produkce prochází až 4 000 stránek.
@@ -594,11 +593,11 @@ dnes jen tranzitivně, stejně jako `httpx` ve v1).
 
 ```dockerfile
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends catdoc \
+    && apt-get install -y --no-install-recommends antiword tini \
     && rm -rf /var/lib/apt/lists/*
 ```
 
-Lokálně na macOS: `brew install catdoc`.
+`ENTRYPOINT ["/usr/bin/tini", "--"]`: tini jako PID 1 uklidí procesy zabité po timeoutu. Na macOS `antiword` v Homebrew není; testy DOC běží v Dockeru.
 
 ## 6. Chyby a výsledky
 
@@ -608,7 +607,7 @@ Lokálně na macOS: `brew install catdoc`.
 | `UPDATED` | stejná URL, jiný obsah | update obsahu + cleaned sloupců |
 | `SEEN` | stejný obsah (podle URL nebo hashe) | `mark_as_seen` |
 | `SKIPPED_LIMIT` | vyčerpán `MAX_DOCUMENTS` nebo celkový čas | `mark_as_seen`, pokud existuje |
-| `FAILED_TRANSIENT` | timeout, 5xx, 408/425/429, chyba spojení, DNS; **chyby prostředí** při extrakci (chybí `catdoc`, timeout, `MemoryError`); neočekávaná výjimka | `mark_as_seen`, pokud existuje |
+| `FAILED_TRANSIENT` | timeout, 5xx, 408/425/429, chyba spojení, DNS; **chyby prostředí** při extrakci (chybí `antiword`, timeout, pád nebo zabití procesu extrakce, `MemoryError`); neočekávaná výjimka | `mark_as_seen`, pokud existuje |
 | `FAILED_PERMANENT` | 404/410 a ostatní 4xx, robots.txt, velikost, HTML místo dokumentu (status 200), formát nesedí, zip bomba, šifrované, prázdný text, knihovna dokument nepřečetla | nic (zastará přes `last_seen_at`) |
 
 Hierarchie chyb (`app/exception/document_exceptions.py`): `DocumentError(transient: bool)` → `DownloadError`,
@@ -656,9 +655,9 @@ všechny HTML stránky musí vyjít `SEEN` (stejný hash), žádná nesmí přib
   limity řádků a sloupců při čtení (5.5).
 - XML: `python-calamine` parsuje v Rustu (bez Python XML parserů). `python-pptx`, `odfdo` a `mammoth` přes `lxml` 5.4, které externí
   entity ve výchozím stavu nenačítá (ověřeno).
-- `catdoc`: seznam argumentů bez shellu, timeout, soubor je náš tempfile.
-- Známé omezení (jako ve v1): extrakce běží v `asyncio.to_thread` a nejde přerušit. Práci ohraničují limity
-  stránek, řádků a velikosti. Přechod na `ProcessPoolExecutor` až když to bude v praxi problém.
+- `antiword`: seznam argumentů bez shellu, soubor je náš tempfile.
+- Extrakce běží v samostatném procesu (12): tvrdý timeout, vlastní paměťový limit, prostředí bez hesel k DB.
+  Není to bezpečnostní hranice (stejný uživatel), ale pád, zaseknutí nebo vyčerpání paměti zasáhne jen jeden dokument.
 
 ## 9. Testy
 
@@ -670,7 +669,9 @@ Unit testy (`tests/`, pytest) jen pro čisté části, bez DB a sítě:
 | `test_links.py` | dedup podle `normalize_url`, zachování původní URL, `should_skip_url`, `is_technical_file` (`robots.txt`, `/.well-known/`) |
 | `test_failure_rate.py` | `has_high_failure_rate` (`SKIPPED_LIMIT` a trvalé chyby se nepočítají) |
 | `test_file_check.py` | `detect_signature` pro všechny rodiny (RTF před TEXT), `resolve_format` (`.doc` s RTF → RTF, `.doc` se ZIP → chyba), HTML místo dokumentu, zip bomba (ZIP vytvořený v testu) |
-| `test_pdf_parity.py` | **PDF dá stejný text a hash jako v1** (`_clean` + spojení stránek `"\n\n"`), jinak by se po nasazení znovu zpracovaly všechny PDF |
+| `test_pdf.py` | text a titulek fixture PDF, `readable_text` (spojení rozdělených slov, konce řádků, nečitelné znaky), limit stránek, rozbité PDF |
+| `test_child_process.py` | výstup, timeout, zabití programů spuštěných dítětem, pád na signál, chybový exit |
+| `test_isolation.py` | stejný výsledek jako bez podprocesu, zachování klasifikace chyb, timeout = dočasná, prostředí bez hesel, paměťový limit (Linux) |
 | `test_large_tables.py` | ODS s `number-rows-repeated="1048570"` se přečte rychle jako malá tabulka; XLSX s buňkami v `XFD1` a `A1048576` skončí rychle trvalou `ExtractionError`; limit řádků na dokument (soubory vytvořené v testu) |
 | `test_public_host.py` | IP literály z v1 smoke testu (`127.0.0.1`, `169.254.169.254`, `::ffff:10.0.0.1`) |
 | `test_tables.py` | `format_cell`, `normalize_rows` (prázdné řádky a sloupce, limit), escapování `\|` v `table_to_markdown` |
@@ -679,7 +680,7 @@ Unit testy (`tests/`, pytest) jen pro čisté části, bez DB a sítě:
 | `test_storage_decision.py` | 4 větve `decide_storage` |
 
 Fixtures v `tests/fixtures/`: malé soubory (jednotky kB) s českým textem, vytvořené jednou v LibreOffice
-(DOC a XLS přes „Uložit jako“). Test DOC se přeskočí, když `catdoc` není nainstalovaný.
+(DOC a XLS přes „Uložit jako“). Test DOC se přeskočí, když `antiword` není nainstalovaný (běží v Dockeru).
 
 Orchestrace a DB se testují ručně jako ve v1.
 
@@ -697,17 +698,17 @@ Každý krok = jeden commit, po každém funguje celý job.
    - **všechny** nové limity a nové defaulty (`MAX_DOCUMENTS` 1 000, 2 h, `MAX_DOCUMENT_PAGES` 100) v `config.py`,
      README a `requirements-dev.txt`. Snížení stran na 100 nemění text PDF z lokálního testu (nejdelší má 44 stran).
    - blokace v BFS odvozená z `DOCUMENT_EXTENSIONS`
-   - testy pro tyto části včetně `test_pdf_parity.py`
+   - testy pro tyto části (původně včetně `test_pdf_parity.py`; parita s v1 padla v 12, PDF nebylo nikde nasazené)
 
    **Kontrola:** lokální běh na jobu `019ccd98-…` dá 285 PDF ve stavu `SEEN` a žádný nový ani aktualizovaný
    záznam.
 2. **Limit délky textu** (`shorten`, `MAX_DOCUMENT_CHARACTERS`). Samostatně, protože jako jediný mění hash
    (jen u dokumentů delších než limit, ty se jednou aktualizují).
 3. `tables.py` + **TXT, MD, CSV** a `is_technical_file` v `links.py`.
-4. **DOCX, ODT** (`html_to_markdown`).
+4. **DOCX, ODT**.
 5. **XLSX, XLS, ODS** jednou knihovnou (`extract_spreadsheet`, `Sheet`, `sheets_to_document`, `test_large_tables.py`).
 6. **PPTX, RTF.**
-7. **DOC** + `catdoc` v Dockerfile.
+7. **DOC** + `catdoc` v Dockerfile (v 12 nahrazen `antiword`).
 
    Od kroku 3 přidává každý krok jen řádky do `FORMAT_SPECS` a `EXTRACTORS`, extractor, jeho testy a závislost
    v `requirements.txt`. Blokace v BFS se upraví sama, protože se odvozuje z tabulky. Job funguje po každém
@@ -727,7 +728,38 @@ Každý krok = jeden commit, po každém funguje celý job.
 - ZIP archivy, ODP, EPUB, XML/JSON, obrázky a OCR naskenovaných PDF.
 - Odkazy bez přípony (rozhodnutí podle `Content-Type`), odkazy na cizí domény (Google Drive, CDN).
 - Název souboru z URL (`original=Metodika_….doc`) jako titulek do summary: levné zlepšení vyhledávání, případně v3.
-- Sloupec `content_type` v `crawl_page`, `ETag`/`Last-Modified` při refreshi, upgrade crawl4ai, upgrade `pypdf` na 7.x.
+- Sloupec `content_type` v `crawl_page`, `ETag`/`Last-Modified` při refreshi, upgrade crawl4ai.
 - **Archivy starých dokumentů** (Černošice: zpravodaje od 2016, 24 milionů znaků): spotřebují kredity a staré
   informace (ceny, termíny) můžou zhoršit odpovědi chatbota. Řešení (např. preferovat novější dokumenty, vyloučit
   archivní sekce webu) je produktové rozhodnutí, sledovat po nasazení.
+
+## 12. Změny po ručním testu (prosinec 2026)
+
+Ruční test na mestocernosice.cz (99 stránek, 44 dokumentů) ukázal dva problémy kvality. Řešení prověřilo
+30 nezávislých researcherů (10 na bod, každý jiným úhlem); nikdo nebyl proti, úpravy jsou zapracované.
+
+1. **DOC: `antiword` místo `catdoc`.** `catdoc` u 4 z 16 DOC vypsal binární smetí a u jednoho ztratil 63 % textu.
+   `antiword -m UTF-8.txt -w 0` měl na stejných souborech 100 % slov (proti LibreOffice) a žádné smetí; na 223
+   souborech z korpusů Apache POI/Tika přesnost 0,945 proti 0,887. `catdoc` je z image pryč: na Ubuntu noble má
+   neopravené CVE-2024-54028 (poškození haldy na cestě pro DOC). Bez záložní varianty (rozhodnutí): `antiword`
+   nepřečte velmi krátké DOC (WordDocument stream pod 4 KiB, cca do 250 znaků) a část Word 6/95; ty končí jako
+   trvalá chyba. Nevrací záhlaví, zápatí a komentáře.
+2. **PDF: `pypdfium2` místo `pypdf`.** `pypdf` (i 7.4.2) dělí česká slova u PDF s nevloženými fonty („Redak ční
+   rada Informa čních list ů“). PDFium ne, navíc spojí slova rozdělená na konci řádku (značka U+FFFE) a je
+   10–20× rychlejší (40stránkový zpravodaj 0,22 s proti 2,96 s). Shoda textu s v1 padla: PDF nebylo nasazené.
+   Vzácně spojí i složeninu na konci řádku („AQUA-CONSULT“ → „AQUACONSULT“, ~1 %).
+3. **Extrakce v podprocesu** (`isolation.py`, `worker.py`, `child_process.py`). Vlákno z `asyncio.to_thread` nejde
+   zastavit: zaseknutý parser (např. mammoth 220 s na legálním 0,3 MiB DOCX) by držel job až do limitu podu 8 h
+   a job by nikdy nebyl CRAWLED. PDFium navíc nesnese souběžná volání a nemá limit na rozbalená data. Proto:
+   - jeden krátký proces na dokument (`python -m app.document.extraction.worker`), požadavek a odpověď v JSON;
+   - vlastní skupina procesů, po timeoutu se zabije celá (i `antiword`); tini jako PID 1 uklidí zombie;
+   - `RLIMIT_DATA` 2 GiB v procesu (jen Linux): bez něj by na cgroup v2 vyčerpání paměti zabilo celý kontejner;
+   - prostředí jen `PATH`, `HOME`, `LC_ALL`, `PYTHONPATH`, bez hesel k DB;
+   - extraktory se importují až pro svůj formát (`EXTRACTORS` obsahuje jména modulů); `crawl4ai.html2text`
+     nahradil `markdownify`, jinak by start procesu stál 2–7 s. Režie je ~0,05–0,3 s na dokument;
+   - **timeout, pád i zabití procesu = dočasná chyba** (rozhodnutí): uložená verze zůstane. Opakovaně padající
+     dokument stojí nejvýš `DOCUMENT_TIMEOUT_SECONDS` na refresh a je vidět v logu.
+   - Zvážená a zamítnutá varianta: `multiprocessing` s forkserverem (~30 ms), v Pythonu 3.12 se ale tiše nenačte
+     předem (gh-98552) a výjimky by musely přecházet mezi procesy.
+4. Údržba: `pypdfium2` je zafixované; aktualizovat vědomě (cca měsíčně, PDFium dostává bezpečnostní opravy) a počítat
+   s tím, že změní text a hash všech PDF.

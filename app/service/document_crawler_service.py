@@ -5,7 +5,6 @@ Runs after the page crawl. One failed document is logged and skipped; it never s
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 from collections import Counter
@@ -16,7 +15,7 @@ from uuid import UUID
 from app.config import USER_AGENT, get_settings
 from app.db.crawl_page_repository import CrawlPageKey
 from app.document.downloader import DocumentDownloader
-from app.document.extraction import extract_document
+from app.document.extraction.isolation import extract_in_child_process
 from app.document.extraction.model import ExtractedDocument, ExtractionLimits
 from app.document.file_check import check_file
 from app.document.links import DocumentLink
@@ -112,7 +111,7 @@ class DocumentCrawlerService:
         deadline: Deadline,
     ) -> DocumentResult:
         try:
-            document = await self._fetch(link, downloader, deadline.timeout(self._settings.document_timeout_seconds))
+            document = await self._fetch(link, downloader, deadline)
             return await self._save(crawl_job_id, link, known, document)
         except DocumentError as error:
             return await self._handle_failure(crawl_job_id, link, known, error)
@@ -120,11 +119,17 @@ class DocumentCrawlerService:
             logger.exception("Job %s | unexpected error while processing document %s", crawl_job_id, link.url)
             return await self._handle_failure(crawl_job_id, link, known, DocumentError(repr(error), transient=True))
 
-    async def _fetch(self, link: DocumentLink, downloader: DocumentDownloader, timeout_seconds: float) -> ExtractedDocument:
-        downloaded = await downloader.download(link.url, timeout_seconds)
+    async def _fetch(self, link: DocumentLink, downloader: DocumentDownloader, deadline: Deadline) -> ExtractedDocument:
+        """Download and extraction get their own timeout each; neither runs past the deadline."""
+        downloaded = await downloader.download(link.url, deadline.timeout(self._settings.document_timeout_seconds))
         try:
             document_format = check_file(downloaded, link.format, self._settings.max_unpacked_bytes)
-            return await asyncio.to_thread(extract_document, downloaded.path, document_format, self._settings.extraction)
+            return await extract_in_child_process(
+                downloaded.path,
+                document_format,
+                self._settings.extraction,
+                deadline.timeout(self._settings.document_timeout_seconds),
+            )
         finally:
             downloaded.path.unlink(missing_ok=True)
 
@@ -209,7 +214,6 @@ def get_document_crawler_service(crawl_page_service: CrawlPageService | None = N
                 max_pages=settings.max_document_pages,
                 max_table_rows=settings.max_document_table_rows,
                 max_characters=settings.max_document_characters,
-                command_timeout_seconds=settings.document_timeout_seconds,
             ),
         ),
     )

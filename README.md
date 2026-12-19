@@ -4,7 +4,8 @@ Kubernetes Job that crawls a website and stores pages in PostgreSQL. Created pro
 
 After the page crawl, documents linked from the crawled pages are downloaded and their text is stored as further
 crawl pages (skipped when `MAX_PAGES` is 1 or `CRAWL_DOCUMENTS` is `false`). A failure of the documents never fails
-the job. Supported formats: PDF, DOCX, DOC, ODT, XLSX, XLS, ODS, PPTX, RTF, TXT, MD, CSV. See `document-formats-plan.md`.
+the job. Each document is read in a short-lived child process with a hard timeout and its own memory limit.
+Supported formats: PDF, DOCX, DOC, ODT, XLSX, XLS, ODS, PPTX, RTF, TXT, MD, CSV. See `document-formats-plan.md`.
 
 ## Environment Variables
 
@@ -38,7 +39,7 @@ pip install -r requirements.txt
 python -m app.main
 ```
 
-DOC documents need the `catdoc` program (in the Docker image; locally `apt install catdoc`). Without it they fail
+DOC documents need the `antiword` program (in the Docker image; on Linux `apt install antiword`). Without it they fail
 as a temporary error and the rest of the crawl goes on.
 
 ## Tests

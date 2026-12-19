@@ -1,4 +1,4 @@
-from app.document.extraction import EXTRACTORS
+from app.document.extraction import EXTRACTORS, load_extractor
 from app.document.formats import FORMAT_SPECS, DocumentFormat, format_from_url
 
 
@@ -24,3 +24,8 @@ def test_format_from_url_unknown_extension():
 def test_every_format_has_spec_and_extractor():
     assert set(FORMAT_SPECS) == set(DocumentFormat)
     assert set(EXTRACTORS) == set(DocumentFormat)
+
+
+def test_every_extractor_can_be_loaded():
+    for document_format in DocumentFormat:
+        assert callable(load_extractor(document_format))

@@ -22,4 +22,4 @@ def fixtures_dir() -> Path:
 def limits():
     from app.document.extraction.model import ExtractionLimits
 
-    return ExtractionLimits(max_pages=100, max_table_rows=2000, max_characters=200_000, command_timeout_seconds=60)
+    return ExtractionLimits(max_pages=100, max_table_rows=2000, max_characters=200_000)

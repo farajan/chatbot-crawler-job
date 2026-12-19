@@ -132,7 +132,7 @@ def test_row_limit_is_shared_by_all_sheets(tmp_path):
     rows = "".join(f'<row r="{n}">{text_cell(f"A{n}", f"radek {n}")}</row>' for n in range(1, 7))
     path = tmp_path / "three-sheets.xlsx"
     write_xlsx(path, {"Prvni": rows, "Druhy": rows, "Treti": rows})
-    limits = ExtractionLimits(max_pages=100, max_table_rows=10, max_characters=200_000, command_timeout_seconds=60)
+    limits = ExtractionLimits(max_pages=100, max_table_rows=10, max_characters=200_000)
 
     document = extract_document(path, DocumentFormat.XLSX, limits)
 

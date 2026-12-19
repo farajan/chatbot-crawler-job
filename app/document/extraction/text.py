@@ -6,7 +6,6 @@ from __future__ import annotations
 import codecs
 
 from charset_normalizer import from_bytes
-from crawl4ai.html2text import HTML2Text
 
 # Czech websites that are not UTF-8 are almost always Windows-1250
 _FALLBACK_ENCODING = "cp1250"
@@ -39,13 +38,3 @@ def shorten(text: str, max_characters: int) -> str:
     """The beginning of the text, at most max_characters long."""
     return text[:max_characters].rstrip()
 
-
-def html_to_markdown(html: str) -> str:
-    """
-    The only place that depends on an internal module of crawl4ai (its copy of html2text);
-    replace it with markdownify if an upgrade of crawl4ai removes it.
-    """
-    converter = HTML2Text()
-    converter.body_width = 0  # no line wrapping
-    converter.ignore_images = True
-    return converter.handle(html)
