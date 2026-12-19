@@ -43,3 +43,13 @@ def test_broken_crawl_result_does_not_raise():
     collector.add_links_from(SimpleNamespace(url="https://example.com/", links={"internal": None}))
 
     assert collector.links == []
+
+
+def test_skips_technical_files():
+    collector = DocumentLinkCollector()
+    collector.add("https://example.com/robots.txt")
+    collector.add("https://example.com/.well-known/security.txt")
+    collector.add("https://example.com/LLMS.TXT")
+    collector.add("https://example.com/dokumenty/uredni-hodiny.txt")
+
+    assert [link.url for link in collector.links] == ["https://example.com/dokumenty/uredni-hodiny.txt"]

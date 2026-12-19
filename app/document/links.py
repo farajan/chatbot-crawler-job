@@ -8,12 +8,19 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from urllib.parse import urldefrag, urlparse
 
 from app.document.formats import DocumentFormat, format_from_url
 from app.service.url_utils import normalize_url, should_skip_url
 
 logger = logging.getLogger(__name__)
+
+# Text files for robots, crawlers and security tools, not content for the chatbot
+_TECHNICAL_FILE_NAMES = frozenset(
+    {"robots.txt", "humans.txt", "ads.txt", "app-ads.txt", "security.txt", "llms.txt", "llms-full.txt"}
+)
+_TECHNICAL_DIRECTORY = "/.well-known/"
 
 
 @dataclass(frozen=True)
@@ -45,9 +52,14 @@ class DocumentLinkCollector:
     def add(self, url: str) -> None:
         url = urldefrag(url.strip()).url
         document_format = format_from_url(url)
-        if document_format is None or not _is_http(url) or should_skip_url(url):
+        if document_format is None or not _is_http(url) or should_skip_url(url) or is_technical_file(url):
             return
         self._links.setdefault(normalize_url(url), DocumentLink(url=url, format=document_format))
+
+
+def is_technical_file(url: str) -> bool:
+    path = urlparse(url).path.lower()
+    return _TECHNICAL_DIRECTORY in path or PurePosixPath(path).name in _TECHNICAL_FILE_NAMES
 
 
 def _internal_link_urls(crawl_result) -> list[str]:

@@ -5,3 +5,4 @@ beautifulsoup4==4.12.3
 uuid_utils==0.10.0
 httpx==0.28.1
 pypdf[crypto]==6.21.1
+charset-normalizer==3.4.4

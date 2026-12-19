@@ -4,7 +4,7 @@ Kubernetes Job that crawls a website and stores pages in PostgreSQL. Created pro
 
 After the page crawl, documents linked from the crawled pages are downloaded and their text is stored as further
 crawl pages (skipped when `MAX_PAGES` is 1 or `CRAWL_DOCUMENTS` is `false`). A failure of the documents never fails
-the job. Supported formats: PDF. See `document-formats-plan.md`.
+the job. Supported formats: PDF, TXT, MD, CSV. See `document-formats-plan.md`.
 
 ## Environment Variables
 

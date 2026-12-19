@@ -3,6 +3,25 @@ Text helpers shared by the extractors.
 """
 from __future__ import annotations
 
+import codecs
+
+from charset_normalizer import from_bytes
+
+# Czech websites that are not UTF-8 are almost always Windows-1250
+_FALLBACK_ENCODING = "cp1250"
+
+
+def decode_text(data: bytes) -> str:
+    """Text files carry no encoding, so it is guessed: UTF-8 first, then by the content."""
+    try:
+        return data.removeprefix(codecs.BOM_UTF8).decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    guess = from_bytes(data).best()
+    if guess is not None:
+        return str(guess)
+    return data.decode(_FALLBACK_ENCODING, errors="replace")
+
 
 def clean_text(text: str) -> str:
     """

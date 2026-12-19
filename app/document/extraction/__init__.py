@@ -12,6 +12,7 @@ from pathlib import Path
 
 from app.document.extraction.model import ExtractedDocument, ExtractionLimits
 from app.document.extraction.pdf import extract_pdf
+from app.document.extraction.plain_text import extract_csv, extract_plain_text
 from app.document.extraction.text import clean_text, shorten
 from app.document.formats import DocumentFormat
 from app.exception.document_exceptions import ExtractionError
@@ -20,6 +21,9 @@ Extractor = Callable[[Path, ExtractionLimits], ExtractedDocument]
 
 EXTRACTORS: dict[DocumentFormat, Extractor] = {
     DocumentFormat.PDF: extract_pdf,
+    DocumentFormat.TXT: extract_plain_text,
+    DocumentFormat.MD: extract_plain_text,
+    DocumentFormat.CSV: extract_csv,
 }
 
 # Something is wrong with the job, not with the document (missing program, timeout, out of memory)
