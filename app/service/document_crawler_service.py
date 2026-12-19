@@ -1,7 +1,8 @@
 """
 Second crawl pass: download the documents linked from crawled pages and store their text as crawl pages.
 
-Runs after the page crawl. One failed document is logged and skipped; it never stops the pass.
+Runs after the page crawl. One failed document is logged and skipped. Only a long run of temporary failures
+(the site is down or blocks us) stops the downloads, so that the site is not hit for hours in vain.
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ logger = logging.getLogger("crawler")
 @dataclass(frozen=True)
 class DocumentCrawlSettings:
     max_documents: int
+    max_failures_in_row: int  # temporary failures in a row that stop the downloads
     total_timeout_seconds: float
     document_timeout_seconds: float
     max_document_bytes: int
@@ -84,12 +86,22 @@ class DocumentCrawlerService:
         # New documents first, so that a site with more documents than the limit is covered after a few refreshes
         links = sorted(links, key=lambda link: known.find_by_url(link.url) is not None)
 
+        failures_in_row = 0
+
         async with DocumentDownloader(USER_AGENT, self._settings.max_document_bytes) as downloader:
             for index, link in enumerate(links):
-                if index >= self._settings.max_documents or deadline.passed():
+                if self._stop_downloading(index, deadline, failures_in_row):
                     result = await self._keep_fresh(known, link)
                 else:
                     result = await self._crawl_document(crawl_job_id, link, known, downloader, deadline)
+                    failures_in_row = failures_in_row + 1 if result.outcome is Outcome.FAILED_TRANSIENT else 0
+                    if failures_in_row == self._settings.max_failures_in_row:
+                        logger.error(
+                            "Job %s | %s documents in a row failed for a temporary reason, the site is probably "
+                            "down; the remaining documents are not downloaded",
+                            crawl_job_id,
+                            failures_in_row,
+                        )
 
                 if result.stored_page is not None:
                     known.add(result.stored_page)
@@ -101,6 +113,13 @@ class DocumentCrawlerService:
         logger.info("Job %s | documents: %s", crawl_job_id, summary)
         if has_high_failure_rate(outcomes):
             logger.error("Job %s | most documents failed for a temporary reason: %s", crawl_job_id, summary)
+
+    def _stop_downloading(self, index: int, deadline: Deadline, failures_in_row: int) -> bool:
+        return (
+            index >= self._settings.max_documents
+            or deadline.passed()
+            or failures_in_row >= self._settings.max_failures_in_row
+        )
 
     async def _crawl_document(
         self,
@@ -165,7 +184,7 @@ class DocumentCrawlerService:
                 return DocumentResult(Outcome.SEEN)
 
     async def _keep_fresh(self, known: KnownDocuments, link: DocumentLink) -> DocumentResult:
-        """Over the limit, but still linked from the site: a stored version must not go stale."""
+        """Not downloaded (a limit), but still linked from the site: a stored version must not go stale."""
         existing = known.find_by_url(link.url)
         if existing is not None:
             await self._crawl_page_service.mark_as_seen(existing.id)
@@ -206,6 +225,7 @@ def get_document_crawler_service(crawl_page_service: CrawlPageService | None = N
         crawl_page_service=crawl_page_service or get_crawl_page_service(),
         settings=DocumentCrawlSettings(
             max_documents=settings.max_documents,
+            max_failures_in_row=settings.max_document_failures_in_row,
             total_timeout_seconds=settings.documents_total_timeout_seconds,
             document_timeout_seconds=settings.document_timeout_seconds,
             max_document_bytes=settings.max_document_bytes,

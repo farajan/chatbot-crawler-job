@@ -16,6 +16,7 @@ Supported formats: PDF, DOCX, DOC, ODT, XLSX, XLS, ODS, PPTX, RTF, TXT, MD, CSV.
 | `MAX_PAGES` | no | `2000` | Maximum number of pages to crawl |
 | `CRAWL_DOCUMENTS` | no | `true` | Download documents linked from crawled pages |
 | `MAX_DOCUMENTS` | no | `1000` | Maximum number of linked documents to download per run; new documents go first |
+| `MAX_DOCUMENT_FAILURES_IN_ROW` | no | `50` | Temporary failures in a row (site down) that stop the document downloads |
 | `MAX_DOCUMENT_BYTES` | no | `26214400` | Maximum size of one document (25 MiB) |
 | `MAX_DOCUMENT_UNPACKED_BYTES` | no | `104857600` | Maximum unpacked size of ZIP based formats (100 MiB) |
 | `MAX_DOCUMENT_PAGES` | no | `100` | Maximum number of PDF pages (or slides) extracted from one document |

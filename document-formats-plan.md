@@ -567,6 +567,7 @@ async def _fetch(self, link, downloader, deadline) -> ExtractedDocument:
 |---|---|---|
 | `CRAWL_DOCUMENTS` | `true` | vypínač celého průchodu 2 |
 | `MAX_DOCUMENTS` | **1 000** (v1: 200) | dokumentů na běh, sdílí všechny formáty |
+| `MAX_DOCUMENT_FAILURES_IN_ROW` | **50** | dočasných chyb po sobě (web nedostupný) → zbytek se nestahuje (12) |
 | `DOCUMENTS_TOTAL_TIMEOUT_SECONDS` | **7 200** (2 h, v1: 1 800) | čas na celý průchod 2 |
 | `MAX_DOCUMENT_PAGES` | **100** (v1: 300) | stránky PDF **a snímky PPTX**; víc nemá smysl číst, uloží se jen ~50 hustých stran (1) |
 | `MAX_DOCUMENT_TABLE_ROWS` | 2 000 | přečtené řádky tabulek v celém dokumentu (XLSX, XLS, ODS, CSV) |
@@ -763,3 +764,7 @@ Ruční test na mestocernosice.cz (99 stránek, 44 dokumentů) ukázal dva probl
      předem (gh-98552) a výjimky by musely přecházet mezi procesy.
 4. Údržba: `pypdfium2` je zafixované; aktualizovat vědomě (cca měsíčně, PDFium dostává bezpečnostní opravy) a počítat
    s tím, že změní text a hash všech PDF.
+5. **Pojistka proti výpadku webu.** Při plném testu web přestal odpovídat (TLS spojení zavřené už při navazování)
+   a všech 994 dokumentů selhalo dočasnou chybou; průchod by web zkoušel až 2 h. Po `MAX_DOCUMENT_FAILURES_IN_ROW`
+   (50) dočasných chybách po sobě se zbylé dokumenty nestahují a jen se označí jako viděné, jako při limitu
+   `MAX_DOCUMENTS`. Úspěch i trvalá chyba (např. 404 – server odpovídá) počítadlo nulují. Při výpadku to je ~5 min.

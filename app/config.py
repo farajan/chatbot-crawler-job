@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     # Documents linked from crawled pages (second pass, see document-formats-plan.md)
     crawl_documents: bool = True
     max_documents: int = 1000
+    max_document_failures_in_row: int = 50
     max_document_bytes: int = 25 * 1024 * 1024
     max_document_unpacked_bytes: int = 100 * 1024 * 1024
     max_document_pages: int = 100
