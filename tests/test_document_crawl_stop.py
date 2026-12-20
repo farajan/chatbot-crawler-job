@@ -6,7 +6,7 @@ import asyncio
 import uuid
 
 from app.db.crawl_page_repository import CrawlPageKey
-from app.document.extraction.model import ExtractedDocument, ExtractionLimits
+from app.document.extraction.model import ExtractionLimits
 from app.document.formats import DocumentFormat
 from app.document.links import DocumentLink
 from app.exception.document_exceptions import DownloadError

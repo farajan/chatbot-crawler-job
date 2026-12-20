@@ -9,7 +9,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class ExtractionLimits:
     max_pages: int  # PDF pages, PPTX slides
-    max_table_rows: int  # rows read from all tables of one document
+    max_table_rows: int  # table rows: all sheets of a workbook together, each table of a presentation separately
     max_characters: int  # text of one document
 
 

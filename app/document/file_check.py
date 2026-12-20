@@ -26,10 +26,11 @@ _HTML_STARTS = (b"<!doctype html", b"<html")
 def check_file(file: DownloadedFile, link_format: DocumentFormat, max_unpacked_bytes: int) -> DocumentFormat:
     """Returns the format to extract the file with."""
     head = read_head(file.path)
-    if looks_like_html(file.content_type, head):
+    signature = detect_signature(head)
+    # Servers often send a wrong Content-Type; a binary signature cannot be an HTML page, so only text is judged by it
+    if signature in (FileSignature.TEXT, None) and looks_like_html(file.content_type, head):
         raise FileCheckError("server returned an HTML page instead of a document")
 
-    signature = detect_signature(head)
     document_format = resolve_format(link_format, signature)
     if signature is FileSignature.ZIP:
         check_unpacked_size(file.path, max_unpacked_bytes)

@@ -22,12 +22,13 @@ class Sheet:
 
 
 def extract_spreadsheet(path: Path, limits: ExtractionLimits) -> ExtractedDocument:
-    return sheets_to_document(read_sheets(path, limits.max_table_rows))
-
-
-def read_sheets(path: Path, max_rows: int) -> list[Sheet]:
-    """Reads sheet after sheet until max_rows rows are read in total."""
     workbook = CalamineWorkbook.from_path(path)
+    sheets = read_sheets(workbook, limits.max_table_rows)
+    return sheets_to_document(sheets, sheets_left_out=len(sheets) < len(workbook.sheet_names))
+
+
+def read_sheets(workbook: CalamineWorkbook, max_rows: int) -> list[Sheet]:
+    """Reads sheet after sheet until max_rows rows are read in total; the sheets after that are left out."""
     sheets: list[Sheet] = []
     rows_left = max_rows
     for name in workbook.sheet_names:
@@ -40,10 +41,10 @@ def read_sheets(path: Path, max_rows: int) -> list[Sheet]:
     return sheets
 
 
-def sheets_to_document(sheets: list[Sheet]) -> ExtractedDocument:
+def sheets_to_document(sheets: list[Sheet], sheets_left_out: bool) -> ExtractedDocument:
     sections = [f"## {sheet.name}\n\n{table_to_markdown(sheet.rows.rows)}" for sheet in sheets if sheet.rows.rows]
     return ExtractedDocument(
         markdown="\n\n".join(sections),
         title=None,
-        truncated=any(sheet.rows.truncated for sheet in sheets),
+        truncated=sheets_left_out or any(sheet.rows.truncated for sheet in sheets),
     )

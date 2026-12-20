@@ -22,7 +22,7 @@ Supported formats: PDF, DOCX, DOC, ODT, XLSX, XLS, ODS, PPTX, RTF, TXT, MD, CSV.
 | `MAX_DOCUMENT_PAGES` | no | `100` | Maximum number of PDF pages (or slides) extracted from one document |
 | `MAX_DOCUMENT_TABLE_ROWS` | no | `2000` | Maximum number of table rows read from one document |
 | `MAX_DOCUMENT_CHARACTERS` | no | `200000` | Maximum text length of one document |
-| `DOCUMENT_TIMEOUT_SECONDS` | no | `60` | Timeout for one document |
+| `DOCUMENT_TIMEOUT_SECONDS` | no | `60` | Timeout for downloading one document, and again for extracting its text |
 | `DOCUMENTS_TOTAL_TIMEOUT_SECONDS` | no | `7200` | Time budget for the whole document pass (2 h) |
 | `DB_HOST` | no | `127.0.0.1` | PostgreSQL host (K8s ConfigMap) |
 | `DB_PORT` | no | `5432` | PostgreSQL port |

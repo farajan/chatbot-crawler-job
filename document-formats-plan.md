@@ -229,7 +229,8 @@ def format_from_url(url: str) -> DocumentFormat | None:
 - Přidání formátu = řádek v `FORMAT_SPECS` + extractor v `EXTRACTORS` (test ohlídá, že nic nechybí).
 - Seznam povolených `Content-Type` **se nezavádí.** Servery posílají Office soubory s desítkami variant MIME typů
   (`application/vnd.ms-excel`, `application/excel`, `application/octet-stream`…). Rozhoduje signatura souboru;
-  `Content-Type` slouží jen k odhalení HTML stránky (chybová stránka, login) místo dokumentu.
+  `Content-Type` slouží jen k odhalení HTML stránky (chybová stránka, login) místo dokumentu, a to jen u souborů
+  bez binární signatury: PDF poslané jako `text/html` se přečte.
 
 ### 5.2 `links.py`: sběr odkazů
 
@@ -270,10 +271,11 @@ Logika v1 (robots.txt, ruční redirecty, SSRF, streamování do tempfile, limit
 def check_file(file: DownloadedFile, link_format: DocumentFormat, max_unpacked_bytes: int) -> DocumentFormat:
     """Returns the format to extract with; it may differ from the link (a .doc that is really RTF)."""
     head = read_head(file.path)
-    if looks_like_html(file.content_type, head):
+    signature = detect_signature(head)
+    # Servers often send a wrong Content-Type; a binary signature cannot be an HTML page, so only text is judged by it
+    if signature in (FileSignature.TEXT, None) and looks_like_html(file.content_type, head):
         raise FileCheckError("server returned an HTML page instead of a document")
 
-    signature = detect_signature(head)
     document_format = resolve_format(link_format, signature)
     if signature is FileSignature.ZIP:
         check_unpacked_size(file.path, max_unpacked_bytes)

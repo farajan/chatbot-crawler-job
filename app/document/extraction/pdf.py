@@ -24,8 +24,7 @@ _NOT_TEXT = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u00ad\ue000-\uf8ff]")
 
 
 def extract_pdf(path: Path, limits: ExtractionLimits) -> ExtractedDocument:
-    # Read into memory (at most the download limit): a broken file then fails as a document error, not a file error
-    with pdfium.PdfDocument(path.read_bytes()) as pdf:
+    with pdfium.PdfDocument(path) as pdf:
         page_count = len(pdf)
         page_texts = [readable_text(_page_text(pdf, index)) for index in range(min(page_count, limits.max_pages))]
         title = clean_text(pdf.get_metadata_value("Title") or "") or None

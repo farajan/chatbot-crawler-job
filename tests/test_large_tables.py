@@ -141,3 +141,15 @@ def test_row_limit_is_shared_by_all_sheets(tmp_path):
     assert "## Treti" not in document.markdown
     assert document.markdown.count("radek") == 10
     assert document.truncated
+
+
+def test_sheets_left_out_after_the_row_limit_mark_the_document_truncated(tmp_path):
+    rows = "".join(f'<row r="{n}">{text_cell(f"A{n}", f"radek {n}")}</row>' for n in range(1, 7))
+    path = tmp_path / "two-sheets.xlsx"
+    write_xlsx(path, {"Prvni": rows, "Druhy": rows})
+    limits = ExtractionLimits(max_pages=100, max_table_rows=6, max_characters=200_000)
+
+    document = extract_document(path, DocumentFormat.XLSX, limits)
+
+    assert "## Druhy" not in document.markdown
+    assert document.truncated

@@ -26,7 +26,7 @@ def test_detect_signature(head, signature):
 
 
 def test_looks_like_html():
-    assert looks_like_html("text/html", b"%PDF-")
+    assert looks_like_html("text/html", b"Stranka nenalezena")
     assert looks_like_html("", b"  <!DOCTYPE html><html>")
     assert looks_like_html("application/octet-stream", b"<html><body>Not found")
     assert not looks_like_html("application/pdf", b"%PDF-1.7")
@@ -57,6 +57,23 @@ def test_check_file_rejects_html_page(tmp_path):
     with pytest.raises(FileCheckError) as error:
         check_file(DownloadedFile(path, path.stat().st_size, "text/html"), DocumentFormat.PDF, 1024)
     assert error.value.transient is False
+
+
+def test_check_file_trusts_pdf_signature_over_html_content_type(tmp_path):
+    path = tmp_path / "cenik.pdf"
+    path.write_bytes(b"%PDF-1.7\n...")
+
+    document_format = check_file(DownloadedFile(path, 12, "text/html"), DocumentFormat.PDF, 1024)
+
+    assert document_format is DocumentFormat.PDF
+
+
+def test_check_file_rejects_text_link_answered_with_html_page(tmp_path):
+    path = tmp_path / "uredni-hodiny.txt"
+    path.write_bytes(b"\n<!-- error -->\n<head><title>Chyba</title></head>")
+
+    with pytest.raises(FileCheckError):
+        check_file(DownloadedFile(path, path.stat().st_size, "text/html"), DocumentFormat.TXT, 1024)
 
 
 def test_check_file_returns_format(tmp_path):
