@@ -7,6 +7,8 @@ beautifulsoup4==4.12.3
 uuid_utils==0.10.0
 httpx==0.28.1
 pypdfium2==5.15.2
+# Newest version with wheels for macOS on Intel (local development)
+pikepdf==10.13.0.post1
 charset-normalizer==3.4.4
 mammoth==1.13.1
 odfdo==3.28.0

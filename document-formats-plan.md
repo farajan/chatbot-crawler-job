@@ -611,7 +611,7 @@ RUN apt-get update \
 | `SEEN` | stejný obsah (podle URL nebo hashe) | `mark_as_seen` |
 | `SKIPPED_LIMIT` | vyčerpán `MAX_DOCUMENTS` nebo celkový čas | `mark_as_seen`, pokud existuje |
 | `FAILED_TRANSIENT` | timeout, 5xx, 408/425/429, chyba spojení, DNS; **chyby prostředí** při extrakci (chybí `antiword`, timeout, pád nebo zabití procesu extrakce, `MemoryError`); neočekávaná výjimka | `mark_as_seen`, pokud existuje |
-| `FAILED_PERMANENT` | 404/410 a ostatní 4xx, robots.txt, velikost, HTML místo dokumentu (status 200), formát nesedí, zip bomba, šifrované, prázdný text, knihovna dokument nepřečetla | nic (zastará přes `last_seen_at`) |
+| `FAILED_PERMANENT` | 404/410 a ostatní 4xx, robots.txt, velikost, HTML místo dokumentu (status 200), formát nesedí, zip bomba, šifrované, prázdný text, nečitelný text (font PDF bez mapy znaků, který nejde opravit), knihovna dokument nepřečetla | nic (zastará přes `last_seen_at`) |
 
 Hierarchie chyb (`app/exception/document_exceptions.py`): `DocumentError(transient: bool)` → `DownloadError`,
 `FileCheckError` (vždy trvalá), `ExtractionError` (transient podle 5.5).

@@ -43,6 +43,10 @@ python -m app.main
 DOC documents need the `antiword` program (in the Docker image; on Linux `apt install antiword`). Without it they fail
 as a temporary error and the rest of the crawl goes on.
 
+PDF text is read without OCR: scanned documents fail. So do documents whose fonts have no map to Unicode and
+whose text therefore comes out as garbage, unless the glyphs are named after Windows-1250 bytes (old Windows
+printer drivers); those are repaired.
+
 ## Tests
 
 Unit tests run without a database and without network:

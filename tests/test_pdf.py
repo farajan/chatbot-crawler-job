@@ -2,7 +2,7 @@ import pytest
 
 from app.document.extraction import extract_document
 from app.document.extraction.model import ExtractionLimits
-from app.document.extraction.pdf import readable_text
+from app.document.extraction.pdf import is_readable, readable_text
 from app.document.formats import DocumentFormat
 from app.document.page_content import to_page_content
 from app.exception.document_exceptions import ExtractionError
@@ -36,6 +36,24 @@ def test_readable_text_joins_hyphenated_words_and_line_ends():
 
 def test_readable_text_drops_characters_that_are_not_text():
     assert readable_text("\uf0b7 bod\x01 jedna, soft\u00adhyphen\tkonec") == "bod jedna, softhyphen\tkonec"
+
+
+def test_readable_text_drops_unknown_characters():
+    assert readable_text("m\ufffdstský rozhlas v K\ufffd m\n\ufffd\ufffd \ufffd \ufffd\ufffd\nkonec") == "mstský rozhlas v K m\n\nkonec"
+
+
+@pytest.mark.parametrize(
+    ("text", "readable"),
+    [
+        ("Ze zasedání rady dne 21. 11. 2001", True),
+        ("Svoz odpadu | 4 300 000 | 5 200 000 | -900 000", True),
+        ("", True),
+        ("!\" # $% !\"&' # ('%\" ' %) \"* \"$+ # (\"\"$", False),
+        ("? 9 = > ' ?@A %%%% B@?CC%%% ' ADA@DDC?%E", False),
+    ],
+)
+def test_is_readable(text, readable):
+    assert is_readable(text) is readable
 
 
 def test_pages_over_the_limit_are_not_read(fixtures_dir):
