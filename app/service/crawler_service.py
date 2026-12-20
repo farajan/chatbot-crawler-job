@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import List, Optional
 from urllib.parse import urlparse
+from uuid import UUID
 
 from bs4 import BeautifulSoup
 from crawl4ai import AsyncWebCrawler, CrawlerRunConfig
@@ -18,13 +19,16 @@ from crawl4ai.deep_crawling.filters import DomainFilter, FilterChain, URLFilter,
 from crawl4ai.markdown_generation_strategy import DefaultMarkdownGenerator
 from crawl4ai.utils import normalize_url_for_deep_crawl
 
-from app.config import get_settings
+from app.config import USER_AGENT, get_settings
 from app.service.url_utils import should_skip_url
 from app.db.db import database
 from app.domin.crawl_job import CrawlJobState
 from app.service.crawl_job_finder_service import get_crawl_job_finder_service, CrawlJobFinderService
 from app.service.crawl_job_service import CrawlJobService, get_crawl_job_service
 from app.service.crawl_page_service import CrawlPageService, get_crawl_page_service
+from app.document.formats import DOCUMENT_EXTENSIONS
+from app.document.links import DocumentLink, DocumentLinkCollector
+from app.service.document_crawler_service import DocumentCrawlerService, get_document_crawler_service
 
 
 logger = logging.getLogger("crawler")
@@ -83,7 +87,11 @@ BLOCKED_ASSET_EXTENSIONS = (
     "ai",
 )
 
-_asset_ext_pattern = "|".join(BLOCKED_ASSET_EXTENSIONS)
+# Supported documents are downloaded by the second pass, never opened in the browser
+_DOCUMENT_EXTENSIONS = tuple(extension.removeprefix(".") for extension in DOCUMENT_EXTENSIONS)
+_BLOCKED_EXTENSIONS = tuple(dict.fromkeys(BLOCKED_ASSET_EXTENSIONS + _DOCUMENT_EXTENSIONS))
+
+_asset_ext_pattern = "|".join(_BLOCKED_EXTENSIONS)
 # Block if extension is on the path, inside a query value, or the endpoint name
 # is a common binary handler (e.g., image.php?img=123 with no extension).
 BLOCKED_ASSET_REGEX = re.compile(
@@ -183,10 +191,12 @@ class CrawlerService:
         crawl_job_service: CrawlJobService,
         crawl_job_finder_service: CrawlJobFinderService,
         crawl_page_service: CrawlPageService,
+        document_crawler_service: DocumentCrawlerService,
     ) -> None:
         self._crawl_job_service = crawl_job_service
         self._crawl_job_finder_service = crawl_job_finder_service
         self._crawl_page_service = crawl_page_service
+        self._document_crawler_service = document_crawler_service
 
     async def crawl_site(self) -> None:
         settings = get_settings()
@@ -213,7 +223,7 @@ class CrawlerService:
             stream=crawl_config.stream,
             verbose=crawl_config.verbose,
             check_robots_txt=True,
-            user_agent="ChattyHubBot/1.0 (+https://chattyhub.ai; info@chattyhub.ai)",
+            user_agent=USER_AGENT,
             word_count_threshold=20,
             exclude_external_links=False,
             remove_overlay_elements=True,
@@ -233,6 +243,9 @@ class CrawlerService:
         total_pages = 0
         seed_url = str(crawl_job.url)
         normalized_seed_url = normalize_url_for_deep_crawl(seed_url, seed_url) or seed_url
+        # A non-recursive job crawls only the given page, without the documents it links to
+        crawl_documents = settings.crawl_documents and crawl_config.max_pages > 1
+        document_links = DocumentLinkCollector()
 
         try:
             async with AsyncWebCrawler() as crawler:
@@ -253,6 +266,8 @@ class CrawlerService:
                     normalized_html = _normalize_html(html_content) if html_content else ""
                     hash_content = hashlib.sha256(normalized_html.encode("utf-8")).hexdigest()
                     depth = int(result.metadata.get("depth", 0)) if result.metadata else 0
+                    if crawl_documents:
+                        document_links.add_links_from(result)
 
                     await self._crawl_page_service.process(
                         crawl_job_id=crawl_job.id,
@@ -279,6 +294,10 @@ class CrawlerService:
                     for page in crawl_results:
                         await process_result(page)
 
+            # After the browser is closed; documents are downloaded over plain HTTP
+            if crawl_documents:
+                await self._crawl_documents(crawl_job.id, document_links.links)
+
             await self._crawl_job_service.mark_as_crawled(crawl_job)
         except Exception:
             try:
@@ -287,14 +306,24 @@ class CrawlerService:
                 logger.exception("Failed to update crawl_job %s after error", crawl_job.id)
             raise
 
+    async def _crawl_documents(self, crawl_job_id: UUID, links: list[DocumentLink]) -> None:
+        """Documents are an addition to the page crawl: their failure must not fail the job."""
+        try:
+            await self._document_crawler_service.crawl(crawl_job_id, links)
+        except Exception:
+            logger.exception("Job %s | document crawl failed, the crawled pages are kept", crawl_job_id)
+
 
 def get_crawler_service(
     crawl_job_service: CrawlJobService | None = None,
     crawl_job_finder_service: CrawlJobFinderService | None = None,
     crawl_page_service: CrawlPageService | None = None,
+    document_crawler_service: DocumentCrawlerService | None = None,
 ) -> CrawlerService:
+    crawl_page_service = crawl_page_service or get_crawl_page_service()
     return CrawlerService(
         crawl_job_service=crawl_job_service or get_crawl_job_service(),
         crawl_job_finder_service=crawl_job_finder_service or get_crawl_job_finder_service(),
-        crawl_page_service=crawl_page_service or get_crawl_page_service(),
+        crawl_page_service=crawl_page_service,
+        document_crawler_service=document_crawler_service or get_document_crawler_service(crawl_page_service),
     )

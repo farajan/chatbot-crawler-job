@@ -10,7 +10,8 @@ from uuid_utils import uuid7
 
 import logging
 
-from app.db.crawl_page_repository import CrawlPageRepository, get_crawl_page_repository
+from app.db.crawl_page_repository import CrawlPageKey, CrawlPageRepository, get_crawl_page_repository
+from app.document.page_content import PageContent
 from app.domin.crawl_page import CrawlPage
 from app.service.url_utils import normalize_url, should_skip_url
 
@@ -30,6 +31,8 @@ class CrawlPageService:
         markdown_content: str,
         content_summary: str | None,
         hash_content: str,
+        cleaned_markdown_content: str | None = None,
+        hash_content_at_cleaning: str | None = None,
     ) -> CrawlPage:
         content_summary = content_summary if content_summary and content_summary.strip() else None
         now = datetime.now(timezone.utc)
@@ -48,6 +51,8 @@ class CrawlPageService:
             version=0,
             created_at=now,
             updated_at=now,
+            cleaned_markdown_content=cleaned_markdown_content,
+            hash_content_at_cleaning=hash_content_at_cleaning,
         )
         return await self._repository.create(crawl_page)
 
@@ -99,6 +104,44 @@ class CrawlPageService:
             hash_content=hash_content,
         )
         return await self.update(existing)
+
+    async def find_keys(self, crawl_job_id: UUID) -> list[CrawlPageKey]:
+        return await self._repository.find_keys_by_job(crawl_job_id)
+
+    async def create_document(self, crawl_job_id: UUID, url: str, content: PageContent) -> CrawlPage:
+        """Documents have no HTML, so they are stored as already cleaned and the API skips HtmlCleaner."""
+        return await self.create(
+            crawl_job_id=crawl_job_id,
+            url=url,
+            is_root=False,
+            html_content="",
+            markdown_content=content.markdown,
+            content_summary=content.summary,
+            hash_content=content.hash,
+            cleaned_markdown_content=content.markdown,
+            hash_content_at_cleaning=content.hash,
+        )
+
+    async def update_document(self, crawl_page_id: UUID, content: PageContent) -> None:
+        """The URL stays as it was first stored."""
+        existing = await self._get_by_id(crawl_page_id)
+        existing.update_document(
+            markdown_content=content.markdown,
+            content_summary=content.summary,
+            hash_content=content.hash,
+        )
+        await self._repository.update_document(existing)
+
+    async def mark_as_seen(self, crawl_page_id: UUID) -> None:
+        existing = await self._get_by_id(crawl_page_id)
+        existing.mark_as_seen()
+        await self.update(existing)
+
+    async def _get_by_id(self, crawl_page_id: UUID) -> CrawlPage:
+        crawl_page = await self._repository.find_by_id(crawl_page_id)
+        if crawl_page is None:
+            raise ValueError(f"Crawl page {crawl_page_id} not found")
+        return crawl_page
 
 
 def get_crawl_page_service(

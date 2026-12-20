@@ -13,6 +13,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ENV_FILE = Path(__file__).resolve().parent.parent / ".env.localhost"
 
+USER_AGENT = "ChattyHubBot/1.0 (+https://chattyhub.ai; info@chattyhub.ai)"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -24,6 +26,18 @@ class Settings(BaseSettings):
     crawl_job_id: str
     max_depth: int = 5
     max_pages: int = 2000
+
+    # Documents linked from crawled pages (second pass, see document-formats-plan.md)
+    crawl_documents: bool = True
+    max_documents: int = 1000
+    max_document_failures_in_row: int = 50
+    max_document_bytes: int = 25 * 1024 * 1024
+    max_document_unpacked_bytes: int = 100 * 1024 * 1024
+    max_document_pages: int = 100
+    max_document_table_rows: int = 2000
+    max_document_characters: int = 200_000
+    document_timeout_seconds: float = 60
+    documents_total_timeout_seconds: float = 2 * 60 * 60
 
     db_host: str = "127.0.0.1"
     db_port: int = 5432

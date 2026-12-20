@@ -1,5 +1,18 @@
 crawl4ai==0.8.0
+# Must match the Playwright version of the base image in the Dockerfile, which ships only its browsers
+playwright==1.58.0
 asyncpg==0.30.0
 pydantic-settings==2.12.0
 beautifulsoup4==4.12.3
 uuid_utils==0.10.0
+httpx==0.28.1
+pypdfium2==5.15.2
+# Newest version with wheels for macOS on Intel (local development)
+pikepdf==10.13.0.post1
+charset-normalizer==3.4.4
+mammoth==1.13.1
+odfdo==3.28.0
+python-calamine==0.11.0
+python-pptx==1.0.2
+striprtf==0.0.35
+markdownify==1.2.4
