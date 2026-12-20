@@ -454,18 +454,18 @@ Pravidla v1 (sekce 4.4 a 4.5 původního plánu) jako **čistá funkce**:
 
 ```python
 def decide_storage(known: KnownDocuments, url: str, content_hash: str) -> StorageDecision:
-    same_url = known.find_by_url(url)
-    if same_url is not None and same_url.hash_content == content_hash:
-        return StorageDecision.mark_seen(same_url.id)
-    if same_url is not None:
-        return StorageDecision.update(same_url.id)
-
     same_content = known.find_by_hash(content_hash)
     if same_content is not None:
-        return StorageDecision.mark_seen(same_content.id)   # stejný dokument pod jinou URL
+        return StorageDecision.mark_seen(same_content.id)   # stejný dokument pod touto nebo jinou URL
+    same_url = known.find_by_url(url)
+    if same_url is not None:
+        return StorageDecision.update(same_url.id)
     return StorageDecision.create()
 ```
 
+- Hash se hledá první a pro každý hash platí nejstarší záznam (`find_keys_by_job` řadí podle `id`): z více kopií
+  jednoho dokumentu zůstane vždy ta samá, ostatní zastarají přes `last_seen_at`. Platí to i pro kopii, jejíž text
+  se právě změnil na stejný (např. po opravě fontů PDF).
 - `KnownDocuments` je index nad `CrawlPageKey` (z repozitáře, žádný nový typ) podle `normalize_url(url)`
   a podle hashe.
 - Porovnání hashe se tím přesune sem. `CrawlPageService.update_document` přestane rozhodovat a vracet `bool`.
@@ -607,7 +607,7 @@ RUN apt-get update \
 | Výsledek (`Outcome`) | Kdy | Co s existujícím záznamem |
 |---|---|---|
 | `CREATED` | nový dokument | – |
-| `UPDATED` | stejná URL, jiný obsah | update obsahu + cleaned sloupců |
+| `UPDATED` | stejná URL, nový obsah, který nemá žádný jiný dokument | update obsahu + cleaned sloupců |
 | `SEEN` | stejný obsah (podle URL nebo hashe) | `mark_as_seen` |
 | `SKIPPED_LIMIT` | vyčerpán `MAX_DOCUMENTS` nebo celkový čas | `mark_as_seen`, pokud existuje |
 | `FAILED_TRANSIENT` | timeout, 5xx, 408/425/429, chyba spojení, DNS; **chyby prostředí** při extrakci (chybí `antiword`, timeout, pád nebo zabití procesu extrakce, `MemoryError`); neočekávaná výjimka | `mark_as_seen`, pokud existuje |

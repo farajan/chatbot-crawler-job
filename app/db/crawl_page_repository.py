@@ -162,7 +162,8 @@ class CrawlPageRepository:
 
     async def find_keys_by_job(self, crawl_job_id: UUID) -> list[CrawlPageKey]:
         pool = await self._db.connect()
-        query = "SELECT id, url, hash_content FROM crawl_page WHERE crawl_job_id = $1"
+        # Oldest first (UUIDv7): of several copies of one document, the same one is kept in every run
+        query = "SELECT id, url, hash_content FROM crawl_page WHERE crawl_job_id = $1 ORDER BY id"
         rows = await pool.fetch(query, crawl_job_id)
         return [CrawlPageKey(id=row["id"], url=row["url"], hash_content=row["hash_content"]) for row in rows]
 

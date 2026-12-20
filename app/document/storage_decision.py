@@ -32,7 +32,8 @@ class KnownDocuments:
 
     def add(self, page: CrawlPageKey) -> None:
         self._by_url[normalize_url(page.url)] = page
-        self._by_hash[page.hash_content] = page
+        # Of several copies of one document, the first one added stays the one found by hash
+        self._by_hash.setdefault(page.hash_content, page)
 
 
 class StorageAction(StrEnum):
@@ -60,14 +61,13 @@ class StorageDecision:
 
 
 def decide_storage(known: KnownDocuments, url: str, content_hash: str) -> StorageDecision:
-    same_url = known.find_by_url(url)
-    if same_url is not None and same_url.hash_content == content_hash:
-        return StorageDecision.mark_seen(same_url.id)
-    if same_url is not None:
-        return StorageDecision.update(same_url.id)
-
     same_content = known.find_by_hash(content_hash)
     if same_content is not None:
-        # The same document under another URL: marking it as seen keeps it from going stale
+        # The same document, under this URL or another one: marking it as seen keeps it from going stale.
+        # Other copies are not marked and go stale, also a copy whose text has just become the same.
         return StorageDecision.mark_seen(same_content.id)
+
+    same_url = known.find_by_url(url)
+    if same_url is not None:
+        return StorageDecision.update(same_url.id)
     return StorageDecision.create()
