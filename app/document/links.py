@@ -29,7 +29,7 @@ class DocumentLink:
     # so it may not be downloadable
     url: str
     format: DocumentFormat
-    # Where the link was found and what it said; client rules decide by them (app/document/link_filter.py)
+    # Where the link was found and what it said; client exceptions decide by them (app/clients/)
     source_pages: tuple[str, ...] = ()
     link_texts: tuple[str, ...] = ()
 

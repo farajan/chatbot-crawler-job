@@ -1,12 +1,10 @@
 """
 The document pass stops downloading after a run of temporary failures (the site is down) and keeps the stored
-documents fresh instead; it downloads only what the client rules keep. Download and storage are replaced by fakes;
-no network, no database.
+documents fresh instead. Download and storage are replaced by fakes; no network, no database.
 """
 import asyncio
 import uuid
 
-from app.client.rules import DocumentRules
 from app.db.crawl_page_repository import CrawlPageKey
 from app.document.extraction.model import ExtractionLimits
 from app.document.formats import DocumentFormat
@@ -31,11 +29,11 @@ class FakeCrawlPages:
         self.seen.append(crawl_page_id)
 
 
-def link(name: str, *pages: str) -> DocumentLink:
-    return DocumentLink(url=f"https://example.com/{name}.pdf", format=DocumentFormat.PDF, source_pages=pages)
+def link(name: str) -> DocumentLink:
+    return DocumentLink(url=f"https://example.com/{name}.pdf", format=DocumentFormat.PDF)
 
 
-def crawl(links, answers, crawl_pages, max_failures_in_row=3, rules=DocumentRules()):
+def crawl(links, answers, crawl_pages, max_failures_in_row=3, max_documents=None):
     """answers: what the download of each link gives, in order; returns the URLs that were downloaded."""
     settings = DocumentCrawlSettings(
         max_documents=1000,
@@ -58,7 +56,7 @@ def crawl(links, answers, crawl_pages, max_failures_in_row=3, rules=DocumentRule
         return answer
 
     service._fetch = fake_fetch
-    asyncio.run(service.crawl(JOB_ID, links, rules))
+    asyncio.run(service.crawl(JOB_ID, links, max_documents))
     return downloaded
 
 
@@ -82,16 +80,9 @@ def test_a_response_from_the_site_resets_the_count():
     assert len(downloaded) == 6
 
 
-def test_only_documents_kept_by_the_client_rules_are_downloaded_up_to_their_limit():
-    crawl_pages = FakeCrawlPages([])
-    links = [
-        link("old", "https://example.com/archiv"),
-        link("a", "https://example.com/cenik"),
-        link("b", "https://example.com/cenik"),
-        link("c", "https://example.com/cenik"),
-    ]
-    rules = DocumentRules(max_documents=2, exclude_pages=["example.com/archiv*"])
+def test_a_client_limit_replaces_the_default_one():
+    links = [link(name) for name in "abc"]
 
-    downloaded = crawl(links, [NOT_FOUND] * 2, crawl_pages, rules=rules)
+    downloaded = crawl(links, [NOT_FOUND] * 2, FakeCrawlPages([]), max_documents=2)
 
     assert downloaded == [link("a").url, link("b").url]

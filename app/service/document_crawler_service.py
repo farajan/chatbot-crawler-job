@@ -10,18 +10,15 @@ import logging
 import time
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date
 from enum import StrEnum
 from uuid import UUID
 
-from app.client.rules import DocumentRules
 from app.config import USER_AGENT, get_settings
 from app.db.crawl_page_repository import CrawlPageKey
 from app.document.downloader import DocumentDownloader
 from app.document.extraction.isolation import extract_in_child_process
 from app.document.extraction.model import ExtractedDocument, ExtractionLimits
 from app.document.file_check import check_file
-from app.document.link_filter import filter_links
 from app.document.links import DocumentLink
 from app.document.page_content import PageContent, to_page_content
 from app.document.storage_decision import KnownDocuments, StorageAction, StorageDecision, decide_storage
@@ -80,11 +77,10 @@ class DocumentCrawlerService:
         self._crawl_page_service = crawl_page_service
         self._settings = settings
 
-    async def crawl(self, crawl_job_id: UUID, links: list[DocumentLink], rules: DocumentRules) -> None:
+    async def crawl(self, crawl_job_id: UUID, links: list[DocumentLink], max_documents: int | None = None) -> None:
+        """max_documents: a client's own limit instead of MAX_DOCUMENTS (app/clients/)."""
         logger.info("Job %s | found %s document links", crawl_job_id, len(links))
-        links = _apply_client_rules(crawl_job_id, links, rules)
-        max_documents = rules.max_documents or self._settings.max_documents
-
+        max_documents = max_documents or self._settings.max_documents
         known = KnownDocuments(await self._crawl_page_service.find_keys(crawl_job_id))
         deadline = Deadline.after(self._settings.total_timeout_seconds)
         outcomes: Counter[Outcome] = Counter()
@@ -214,14 +210,6 @@ class DocumentCrawlerService:
         if existing is not None:
             await self._crawl_page_service.mark_as_seen(existing.id)
         return DocumentResult(Outcome.FAILED_TRANSIENT)
-
-
-def _apply_client_rules(crawl_job_id: UUID, links: list[DocumentLink], rules: DocumentRules) -> list[DocumentLink]:
-    kept, skipped = filter_links(links, rules, date.today())
-    if skipped:
-        summary = {str(reason): count for reason, count in skipped.items()}
-        logger.info("Job %s | client rules skipped %s document links: %s", crawl_job_id, skipped.total(), summary)
-    return kept
 
 
 def has_high_failure_rate(outcomes: Counter[Outcome]) -> bool:
