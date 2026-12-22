@@ -31,7 +31,7 @@ class CrawlJob:
     next_refresh_at: datetime
     created_at: datetime
     updated_at: datetime
-    user_id: UUID | None = None  # picks the client exceptions (app/clients/)
+    user_id: UUID  # picks the client exceptions (app/clients/)
 
     def mark_as_crawling(self) -> None:
         self.state = CrawlJobState.CRAWLING

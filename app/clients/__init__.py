@@ -18,5 +18,5 @@ from app.clients import mestocernosice
 CLIENTS: list[ModuleType] = [mestocernosice]
 
 
-def find_client(user_id: UUID | None) -> ModuleType | None:
+def find_client(user_id: UUID) -> ModuleType | None:
     return next((client for client in CLIENTS if user_id in client.USER_IDS), None)

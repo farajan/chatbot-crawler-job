@@ -313,7 +313,8 @@ class CrawlerService:
             max_documents = None
             client = find_client(crawl_job.user_id)
             if client is not None:
-                kept = [link for link in links if client.keep_document(link, date.today())]
+                today = date.today()
+                kept = [link for link in links if client.keep_document(link, today)]
                 logger.info(
                     "Job %s | %s keeps %s of %s document links", crawl_job.id, client.__name__, len(kept), len(links)
                 )

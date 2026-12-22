@@ -15,7 +15,6 @@ def test_finds_a_client_by_any_of_its_users():
 
 def test_other_users_have_no_client():
     assert find_client(uuid.uuid4()) is None
-    assert find_client(None) is None
 
 
 def test_a_user_belongs_to_one_client_only():

@@ -35,19 +35,14 @@ class DocumentLink:
 
 
 class DocumentLinkCollector:
-    """Deduplicates links by normalized URL; the first original URL wins, pages and texts of all are kept."""
+    """Deduplicates links by normalized URL; the first original URL wins, the pages and texts of all are kept."""
 
     def __init__(self) -> None:
         self._links: dict[str, DocumentLink] = {}
-        self._source_pages: dict[str, list[str]] = {}
-        self._link_texts: dict[str, list[str]] = {}
 
     @property
     def links(self) -> list[DocumentLink]:
-        return [
-            replace(link, source_pages=tuple(self._source_pages[key]), link_texts=tuple(self._link_texts[key]))
-            for key, link in self._links.items()
-        ]
+        return list(self._links.values())
 
     def add_links_from(self, crawl_result) -> None:
         """Never raises: a broken link list must not stop the page crawl."""
@@ -64,9 +59,12 @@ class DocumentLinkCollector:
         if document_format is None or not _is_http(url) or should_skip_url(url) or is_technical_file(url):
             return
         key = normalize_url(url)
-        self._links.setdefault(key, DocumentLink(url=url, format=document_format))
-        _add_once(self._source_pages.setdefault(key, []), source_page)
-        _add_once(self._link_texts.setdefault(key, []), " ".join((text or "").split()))
+        link = self._links.get(key) or DocumentLink(url=url, format=document_format)
+        self._links[key] = replace(
+            link,
+            source_pages=_appended(link.source_pages, source_page),
+            link_texts=_appended(link.link_texts, " ".join(text.split()) if text else None),
+        )
 
 
 def is_technical_file(url: str) -> bool:
@@ -74,20 +72,19 @@ def is_technical_file(url: str) -> bool:
     return _TECHNICAL_DIRECTORY in path or PurePosixPath(path).name in _TECHNICAL_FILE_NAMES
 
 
-def _internal_links(crawl_result) -> list[tuple[str, str | None]]:
+def _internal_links(crawl_result) -> list[tuple[str, str]]:
     """(URL, link text) of every internal link of a crawled page."""
     links = getattr(crawl_result, "links", None) or {}
     internal_links = links.get("internal", [])
     return [
-        (link["href"], link.get("text") if isinstance(link.get("text"), str) else None)
+        (link["href"], str(link.get("text") or ""))
         for link in internal_links
         if isinstance(link, dict) and link.get("href")
     ]
 
 
-def _add_once(values: list[str], value: str | None) -> None:
-    if value and value not in values:
-        values.append(value)
+def _appended(values: tuple[str, ...], value: str | None) -> tuple[str, ...]:
+    return values + (value,) if value and value not in values else values
 
 
 def _is_http(url: str) -> bool:

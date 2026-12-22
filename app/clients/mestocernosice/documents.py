@@ -181,16 +181,17 @@ def keep_document(link: DocumentLink, today: date) -> bool:
         return True
     if _matches(document, NEVER_KEEP):
         return False
-    if not link.source_pages:
+    if not link.source_pages:  # nothing to judge by
         return True
     return any(_page_allows(page, link, today) for page in link.source_pages)
 
 
 def _page_allows(page_url: str, link: DocumentLink, today: date) -> bool:
     page = [_comparable(page_url)]
-    year = _newest_year(link)
     if _matches(page, EXCLUDED_PAGES):
         return False
+
+    year = _newest_year(link)
     if _matches(page, MINUTES_PAGES):
         return year is not None and year >= today.year - 1
     if _matches(page, PRICES_PAGES):
