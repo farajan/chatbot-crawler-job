@@ -27,6 +27,7 @@ def test_every_client_has_what_the_crawler_needs():
     for client in CLIENTS:
         assert client.USER_IDS
         assert client.MAX_DOCUMENTS > 0
+        assert client.PARALLEL_PAGES > 0
         assert callable(client.keep_document)
 
 
@@ -39,7 +40,7 @@ class FakeDocumentCrawler:
 def crawl_documents(user_id, links) -> FakeDocumentCrawler:
     document_crawler = FakeDocumentCrawler()
     service = CrawlerService(None, None, None, document_crawler)
-    asyncio.run(service._crawl_documents(SimpleNamespace(id=uuid.uuid4(), user_id=user_id), links))
+    asyncio.run(service._crawl_documents(SimpleNamespace(id=uuid.uuid4()), find_client(user_id), links))
     return document_crawler
 
 

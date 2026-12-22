@@ -4,6 +4,7 @@ Exceptions for individual clients: one package per client, picked by the crawl j
 A client package has:
 - USER_IDS: its users on staging and on production
 - MAX_DOCUMENTS: its limit of downloaded documents, instead of MAX_DOCUMENTS from the environment
+- PARALLEL_PAGES: how many pages are crawled at once, instead of crawl4ai's 20
 - keep_document(link, today): whether a linked document is worth downloading
 
 Clients not listed here are crawled like everyone else.
