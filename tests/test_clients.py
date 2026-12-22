@@ -47,7 +47,7 @@ def test_the_crawler_applies_the_exceptions_of_the_client_only():
     old_minutes = DocumentLink(
         "https://www.mestocernosice.cz/zapis_2010.pdf",
         DocumentFormat.PDF,
-        source_pages=("https://www.mestocernosice.cz/samosprava/vedeni-mesta/rada-mesta",),
+        source_pages={"https://www.mestocernosice.cz/samosprava/vedeni-mesta/rada-mesta"},
     )
     price_list = DocumentLink("https://www.mestocernosice.cz/cenik.pdf", DocumentFormat.PDF)
 

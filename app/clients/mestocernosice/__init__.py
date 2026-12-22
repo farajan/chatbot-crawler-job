@@ -14,6 +14,6 @@ USER_IDS = {
     UUID("019d359b-a5b6-75a1-9af9-3905e7ec23a2"),  # production
 }
 
-MAX_DOCUMENTS = 2000
+MAX_DOCUMENTS = 2000  # about 600 documents are kept; the rest is room for new ones
 
 __all__ = ["USER_IDS", "MAX_DOCUMENTS", "keep_document"]

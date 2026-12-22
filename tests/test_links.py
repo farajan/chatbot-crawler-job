@@ -13,7 +13,7 @@ def test_collects_document_links_only():
     collector.add_links_from(_crawl_result("https://example.com/cenik.pdf", "https://example.com/kontakt"))
 
     assert collector.links == [
-        DocumentLink("https://example.com/cenik.pdf", DocumentFormat.PDF, source_pages=("https://example.com/",))
+        DocumentLink("https://example.com/cenik.pdf", DocumentFormat.PDF, source_pages={"https://example.com/"})
     ]
 
 
@@ -66,5 +66,5 @@ def test_keeps_every_page_and_text_of_a_link():
     [collected] = collector.links
 
     assert collected.url == "https://example.com/cenik.pdf"
-    assert collected.source_pages == ("https://example.com/a", "https://example.com/b")
-    assert collected.link_texts == ("Ceník 2026",)
+    assert collected.source_pages == {"https://example.com/a", "https://example.com/b"}
+    assert collected.link_texts == {"Ceník 2026"}

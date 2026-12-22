@@ -11,7 +11,7 @@ SITE = "https://www.mestocernosice.cz"
 
 
 def link(url: str, *pages: str, texts: tuple[str, ...] = ()) -> DocumentLink:
-    return DocumentLink(url=url, format=DocumentFormat.PDF, source_pages=pages, link_texts=texts)
+    return DocumentLink(url=url, format=DocumentFormat.PDF, source_pages=set(pages), link_texts=set(texts))
 
 
 def test_documents_of_ordinary_pages_are_kept():
@@ -49,6 +49,7 @@ def test_always_keep_wins_over_excluded_pages_and_never_keep():
         (f"{SITE}/zapis_2024.pdf", (), False),
         (f"{SITE}/zapis_16.pdf", ("Zápis z 3. 2. 2026",), True),
         (f"{SITE}/e_download.php?file=1&original=02_2026_CL.pdf", (), True),
+        (f"{SITE}/Zapis_RM_20260115.pdf", (), True),
         # A numeric id is not a year, and neither is a directory; without a year a minute is old
         (f"{SITE}/evt_file.php?file=2031", (), False),
         (f"{SITE}/2026/zapis_16.pdf", ("zápis",), False),

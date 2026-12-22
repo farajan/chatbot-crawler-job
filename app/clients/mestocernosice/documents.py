@@ -172,26 +172,27 @@ STUDIES_PAGES = [
     "mestocernosice.cz/samosprava/studie-a-analyzy*",
 ]
 
-_YEAR = re.compile(r"(?<!\d)(20\d{2})(?!\d)")
+# 2026, also as the start of a date written 20260115
+_YEAR = re.compile(r"(?<!\d)(20\d{2})(?:[01]\d[0-3]\d)?(?!\d)")
 
 
 def keep_document(link: DocumentLink, today: date) -> bool:
-    document = [_comparable(link.url), *(text.lower() for text in link.link_texts)]
-    if _matches(document, ALWAYS_KEEP):
+    texts = [_comparable(link.url), *(text.lower() for text in link.link_texts)]
+    if _matches(texts, ALWAYS_KEEP):
         return True
-    if _matches(document, NEVER_KEEP):
+    if _matches(texts, NEVER_KEEP):
         return False
     if not link.source_pages:  # nothing to judge by
         return True
-    return any(_page_allows(page, link, today) for page in link.source_pages)
+
+    year = _newest_year(link)
+    return any(_page_allows(page, year, today) for page in link.source_pages)
 
 
-def _page_allows(page_url: str, link: DocumentLink, today: date) -> bool:
+def _page_allows(page_url: str, year: int | None, today: date) -> bool:
     page = [_comparable(page_url)]
     if _matches(page, EXCLUDED_PAGES):
         return False
-
-    year = _newest_year(link)
     if _matches(page, MINUTES_PAGES):
         return year is not None and year >= today.year - 1
     if _matches(page, PRICES_PAGES):
@@ -203,7 +204,7 @@ def _page_allows(page_url: str, link: DocumentLink, today: date) -> bool:
 
 def _newest_year(link: DocumentLink) -> int | None:
     """From the file name, query values (download.php?original=zapis_2026.pdf) and link texts; not from numeric
-    ids (file=2031) and not from directories."""
+    ids (file=2031) and not from directories. Future years are kept: a strategy 2023-2028 is current."""
     parsed = urlparse(link.url)
     file_name = PurePosixPath(unquote(parsed.path)).name
     query_values = [value for _, value in parse_qsl(parsed.query) if not value.isdigit()]
