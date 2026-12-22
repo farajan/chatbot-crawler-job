@@ -16,4 +16,7 @@ USER_IDS = {
 
 MAX_DOCUMENTS = 2000  # about 600 documents are kept; the rest is room for new ones
 
-__all__ = ["USER_IDS", "MAX_DOCUMENTS", "keep_document"]
+# A small site that stopped answering during the crawl of 2026-12-22: at most 5 pages at once instead of 20
+PARALLEL_PAGES = 5
+
+__all__ = ["USER_IDS", "MAX_DOCUMENTS", "PARALLEL_PAGES", "keep_document"]

@@ -8,11 +8,12 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import date
+from types import ModuleType
 from typing import List, Optional
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
-from crawl4ai import AsyncWebCrawler, CrawlerRunConfig
+from crawl4ai import AsyncWebCrawler, BaseDispatcher, CrawlerRunConfig, MemoryAdaptiveDispatcher, RateLimiter
 from crawl4ai.content_filter_strategy import PruningContentFilter
 from crawl4ai.deep_crawling import BFSDeepCrawlStrategy
 from crawl4ai.deep_crawling.filters import DomainFilter, FilterChain, URLFilter, URLPatternFilter
@@ -207,6 +208,7 @@ class CrawlerService:
             state=CrawlJobState.PENDING,
         )
         await self._crawl_job_service.mark_as_crawling(crawl_job)
+        client = find_client(crawl_job.user_id)
 
         crawl_config = CrawlConfig(
             max_depth=settings.max_depth,
@@ -248,8 +250,13 @@ class CrawlerService:
         crawl_documents = settings.crawl_documents and crawl_config.max_pages > 1
         document_links = DocumentLinkCollector()
 
+        web_crawler = AsyncWebCrawler()
+        if client is not None:  # a client may spare its site by crawling fewer pages at once (app/clients/)
+            logger.info("Job %s | %s crawls %s pages at once", crawl_job.id, client.__name__, client.PARALLEL_PAGES)
+            web_crawler = _LimitedCrawler(client.PARALLEL_PAGES)
+
         try:
-            async with AsyncWebCrawler() as crawler:
+            async with web_crawler as crawler:
                 crawl_results = await crawler.arun(normalized_seed_url, config=config)
 
                 async def process_result(result) -> None:
@@ -297,7 +304,7 @@ class CrawlerService:
 
             # After the browser is closed; documents are downloaded over plain HTTP
             if crawl_documents:
-                await self._crawl_documents(crawl_job, document_links.links)
+                await self._crawl_documents(crawl_job, client, document_links.links)
 
             await self._crawl_job_service.mark_as_crawled(crawl_job)
         except Exception:
@@ -307,11 +314,10 @@ class CrawlerService:
                 logger.exception("Failed to update crawl_job %s after error", crawl_job.id)
             raise
 
-    async def _crawl_documents(self, crawl_job: CrawlJob, links: list[DocumentLink]) -> None:
+    async def _crawl_documents(self, crawl_job: CrawlJob, client: ModuleType | None, links: list[DocumentLink]) -> None:
         """Documents are an addition to the page crawl: their failure must not fail the job."""
         try:
             max_documents = None
-            client = find_client(crawl_job.user_id)
             if client is not None:
                 today = date.today()
                 kept = [link for link in links if client.keep_document(link, today)]
@@ -323,6 +329,30 @@ class CrawlerService:
             await self._document_crawler_service.crawl(crawl_job.id, links, max_documents)
         except Exception:
             logger.exception("Job %s | document crawl failed, the crawled pages are kept", crawl_job.id)
+
+
+class _LimitedCrawler(AsyncWebCrawler):
+    """Crawls at most parallel_pages pages at once instead of 20.
+
+    The deep crawl of crawl4ai takes no dispatcher of its own; it crawls each level of the site with arun_many,
+    so this crawler gives every such call crawl4ai's default dispatcher with a lower limit."""
+
+    def __init__(self, parallel_pages: int) -> None:
+        super().__init__()
+        self._parallel_pages = parallel_pages
+
+    async def arun_many(
+        self,
+        urls: list[str],
+        config: CrawlerRunConfig | None = None,
+        dispatcher: BaseDispatcher | None = None,
+        **kwargs,
+    ):
+        dispatcher = dispatcher or MemoryAdaptiveDispatcher(
+            max_session_permit=self._parallel_pages,
+            rate_limiter=RateLimiter(),
+        )
+        return await super().arun_many(urls, config=config, dispatcher=dispatcher, **kwargs)
 
 
 def get_crawler_service(
