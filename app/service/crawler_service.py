@@ -19,6 +19,8 @@ from crawl4ai.deep_crawling.filters import DomainFilter, FilterChain, URLFilter,
 from crawl4ai.markdown_generation_strategy import DefaultMarkdownGenerator
 from crawl4ai.utils import normalize_url_for_deep_crawl
 
+from app.client.loader import find_document_rules
+from app.client.rules import DocumentRules
 from app.config import USER_AGENT, get_settings
 from app.service.url_utils import should_skip_url
 from app.db.db import database
@@ -206,6 +208,7 @@ class CrawlerService:
             state=CrawlJobState.PENDING,
         )
         await self._crawl_job_service.mark_as_crawling(crawl_job)
+        document_rules = find_document_rules(crawl_job.user_id)
 
         crawl_config = CrawlConfig(
             max_depth=settings.max_depth,
@@ -296,7 +299,7 @@ class CrawlerService:
 
             # After the browser is closed; documents are downloaded over plain HTTP
             if crawl_documents:
-                await self._crawl_documents(crawl_job.id, document_links.links)
+                await self._crawl_documents(crawl_job.id, document_links.links, document_rules)
 
             await self._crawl_job_service.mark_as_crawled(crawl_job)
         except Exception:
@@ -306,10 +309,10 @@ class CrawlerService:
                 logger.exception("Failed to update crawl_job %s after error", crawl_job.id)
             raise
 
-    async def _crawl_documents(self, crawl_job_id: UUID, links: list[DocumentLink]) -> None:
+    async def _crawl_documents(self, crawl_job_id: UUID, links: list[DocumentLink], rules: DocumentRules) -> None:
         """Documents are an addition to the page crawl: their failure must not fail the job."""
         try:
-            await self._document_crawler_service.crawl(crawl_job_id, links)
+            await self._document_crawler_service.crawl(crawl_job_id, links, rules)
         except Exception:
             logger.exception("Job %s | document crawl failed, the crawled pages are kept", crawl_job_id)
 

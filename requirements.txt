@@ -16,3 +16,4 @@ python-calamine==0.11.0
 python-pptx==1.0.2
 striprtf==0.0.35
 markdownify==1.2.4
+PyYAML==6.0.3

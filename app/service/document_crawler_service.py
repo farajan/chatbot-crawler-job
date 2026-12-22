@@ -10,15 +10,18 @@ import logging
 import time
 from collections import Counter
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
 from uuid import UUID
 
+from app.client.rules import DocumentRules
 from app.config import USER_AGENT, get_settings
 from app.db.crawl_page_repository import CrawlPageKey
 from app.document.downloader import DocumentDownloader
 from app.document.extraction.isolation import extract_in_child_process
 from app.document.extraction.model import ExtractedDocument, ExtractionLimits
 from app.document.file_check import check_file
+from app.document.link_filter import filter_links
 from app.document.links import DocumentLink
 from app.document.page_content import PageContent, to_page_content
 from app.document.storage_decision import KnownDocuments, StorageAction, StorageDecision, decide_storage
@@ -77,8 +80,11 @@ class DocumentCrawlerService:
         self._crawl_page_service = crawl_page_service
         self._settings = settings
 
-    async def crawl(self, crawl_job_id: UUID, links: list[DocumentLink]) -> None:
+    async def crawl(self, crawl_job_id: UUID, links: list[DocumentLink], rules: DocumentRules) -> None:
         logger.info("Job %s | found %s document links", crawl_job_id, len(links))
+        links = _apply_client_rules(crawl_job_id, links, rules)
+        max_documents = rules.max_documents or self._settings.max_documents
+
         known = KnownDocuments(await self._crawl_page_service.find_keys(crawl_job_id))
         deadline = Deadline.after(self._settings.total_timeout_seconds)
         outcomes: Counter[Outcome] = Counter()
@@ -90,7 +96,7 @@ class DocumentCrawlerService:
 
         async with DocumentDownloader(USER_AGENT, self._settings.max_document_bytes) as downloader:
             for index, link in enumerate(links):
-                if self._stop_downloading(index, deadline, failures_in_row):
+                if self._stop_downloading(index, max_documents, deadline, failures_in_row):
                     result = await self._keep_fresh(known, link)
                 else:
                     result = await self._crawl_document(crawl_job_id, link, known, downloader, deadline)
@@ -114,9 +120,9 @@ class DocumentCrawlerService:
         if has_high_failure_rate(outcomes):
             logger.error("Job %s | most documents failed for a temporary reason: %s", crawl_job_id, summary)
 
-    def _stop_downloading(self, index: int, deadline: Deadline, failures_in_row: int) -> bool:
+    def _stop_downloading(self, index: int, max_documents: int, deadline: Deadline, failures_in_row: int) -> bool:
         return (
-            index >= self._settings.max_documents
+            index >= max_documents
             or deadline.passed()
             or failures_in_row >= self._settings.max_failures_in_row
         )
@@ -208,6 +214,14 @@ class DocumentCrawlerService:
         if existing is not None:
             await self._crawl_page_service.mark_as_seen(existing.id)
         return DocumentResult(Outcome.FAILED_TRANSIENT)
+
+
+def _apply_client_rules(crawl_job_id: UUID, links: list[DocumentLink], rules: DocumentRules) -> list[DocumentLink]:
+    kept, skipped = filter_links(links, rules, date.today())
+    if skipped:
+        summary = {str(reason): count for reason, count in skipped.items()}
+        logger.info("Job %s | client rules skipped %s document links: %s", crawl_job_id, skipped.total(), summary)
+    return kept
 
 
 def has_high_failure_rate(outcomes: Counter[Outcome]) -> bool:

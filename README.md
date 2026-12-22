@@ -7,6 +7,10 @@ crawl pages (skipped when `MAX_PAGES` is 1 or `CRAWL_DOCUMENTS` is `false`). A f
 the job. Each document is read in a short-lived child process with a hard timeout and its own memory limit.
 Supported formats: PDF, DOCX, DOC, ODT, XLSX, XLS, ODS, PPTX, RTF, TXT, MD, CSV. See `document-formats-plan.md`.
 
+Clients whose sites link more documents than are worth keeping get their own rules in `clients/<client>.yaml`
+(pages and documents to skip, only recent minutes, their own document limit), picked by the crawl job's
+`user_id`. See `clients/README.md`.
+
 ## Environment Variables
 
 | Variable | Required | Default | Description |
