@@ -33,7 +33,7 @@ def link(name: str) -> DocumentLink:
     return DocumentLink(url=f"https://example.com/{name}.pdf", format=DocumentFormat.PDF)
 
 
-def crawl(links, answers, crawl_pages, max_failures_in_row=3):
+def crawl(links, answers, crawl_pages, max_failures_in_row=3, max_documents=None):
     """answers: what the download of each link gives, in order; returns the URLs that were downloaded."""
     settings = DocumentCrawlSettings(
         max_documents=1000,
@@ -56,7 +56,7 @@ def crawl(links, answers, crawl_pages, max_failures_in_row=3):
         return answer
 
     service._fetch = fake_fetch
-    asyncio.run(service.crawl(JOB_ID, links))
+    asyncio.run(service.crawl(JOB_ID, links, max_documents))
     return downloaded
 
 
@@ -78,3 +78,11 @@ def test_a_response_from_the_site_resets_the_count():
     downloaded = crawl(links, [SITE_DOWN, SITE_DOWN, NOT_FOUND, SITE_DOWN, SITE_DOWN, SITE_DOWN], crawl_pages)
 
     assert len(downloaded) == 6
+
+
+def test_a_client_limit_replaces_the_default_one():
+    links = [link(name) for name in "abc"]
+
+    downloaded = crawl(links, [NOT_FOUND] * 2, FakeCrawlPages([]), max_documents=2)
+
+    assert downloaded == [link("a").url, link("b").url]

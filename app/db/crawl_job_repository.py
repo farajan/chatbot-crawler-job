@@ -62,7 +62,7 @@ class CrawlJobRepository:
     async def get_by_id_and_state(self, job_id: UUID, state: CrawlJobState) -> Optional[CrawlJob]:
         pool = await self._db.connect()
         query = """
-            SELECT id, url, state, version, failed_count, next_refresh_at, created_at, updated_at
+            SELECT id, user_id, url, state, version, failed_count, next_refresh_at, created_at, updated_at
             FROM crawl_job
             WHERE id = $1 and state = $2
         """
@@ -79,6 +79,7 @@ class CrawlJobRepository:
             next_refresh_at=row["next_refresh_at"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            user_id=row["user_id"],
         )
 
 

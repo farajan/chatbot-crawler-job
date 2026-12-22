@@ -77,8 +77,10 @@ class DocumentCrawlerService:
         self._crawl_page_service = crawl_page_service
         self._settings = settings
 
-    async def crawl(self, crawl_job_id: UUID, links: list[DocumentLink]) -> None:
+    async def crawl(self, crawl_job_id: UUID, links: list[DocumentLink], max_documents: int | None = None) -> None:
+        """max_documents: a client's own limit instead of MAX_DOCUMENTS (app/clients/)."""
         logger.info("Job %s | found %s document links", crawl_job_id, len(links))
+        max_documents = max_documents or self._settings.max_documents
         known = KnownDocuments(await self._crawl_page_service.find_keys(crawl_job_id))
         deadline = Deadline.after(self._settings.total_timeout_seconds)
         outcomes: Counter[Outcome] = Counter()
@@ -90,7 +92,7 @@ class DocumentCrawlerService:
 
         async with DocumentDownloader(USER_AGENT, self._settings.max_document_bytes) as downloader:
             for index, link in enumerate(links):
-                if self._stop_downloading(index, deadline, failures_in_row):
+                if self._stop_downloading(index, max_documents, deadline, failures_in_row):
                     result = await self._keep_fresh(known, link)
                 else:
                     result = await self._crawl_document(crawl_job_id, link, known, downloader, deadline)
@@ -114,9 +116,9 @@ class DocumentCrawlerService:
         if has_high_failure_rate(outcomes):
             logger.error("Job %s | most documents failed for a temporary reason: %s", crawl_job_id, summary)
 
-    def _stop_downloading(self, index: int, deadline: Deadline, failures_in_row: int) -> bool:
+    def _stop_downloading(self, index: int, max_documents: int, deadline: Deadline, failures_in_row: int) -> bool:
         return (
-            index >= self._settings.max_documents
+            index >= max_documents
             or deadline.passed()
             or failures_in_row >= self._settings.max_failures_in_row
         )

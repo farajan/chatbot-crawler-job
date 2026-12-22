@@ -7,9 +7,9 @@ import hashlib
 import logging
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import List, Optional
 from urllib.parse import urlparse
-from uuid import UUID
 
 from bs4 import BeautifulSoup
 from crawl4ai import AsyncWebCrawler, CrawlerRunConfig
@@ -19,10 +19,11 @@ from crawl4ai.deep_crawling.filters import DomainFilter, FilterChain, URLFilter,
 from crawl4ai.markdown_generation_strategy import DefaultMarkdownGenerator
 from crawl4ai.utils import normalize_url_for_deep_crawl
 
+from app.clients import find_client
 from app.config import USER_AGENT, get_settings
 from app.service.url_utils import should_skip_url
 from app.db.db import database
-from app.domin.crawl_job import CrawlJobState
+from app.domin.crawl_job import CrawlJob, CrawlJobState
 from app.service.crawl_job_finder_service import get_crawl_job_finder_service, CrawlJobFinderService
 from app.service.crawl_job_service import CrawlJobService, get_crawl_job_service
 from app.service.crawl_page_service import CrawlPageService, get_crawl_page_service
@@ -296,7 +297,7 @@ class CrawlerService:
 
             # After the browser is closed; documents are downloaded over plain HTTP
             if crawl_documents:
-                await self._crawl_documents(crawl_job.id, document_links.links)
+                await self._crawl_documents(crawl_job, document_links.links)
 
             await self._crawl_job_service.mark_as_crawled(crawl_job)
         except Exception:
@@ -306,12 +307,22 @@ class CrawlerService:
                 logger.exception("Failed to update crawl_job %s after error", crawl_job.id)
             raise
 
-    async def _crawl_documents(self, crawl_job_id: UUID, links: list[DocumentLink]) -> None:
+    async def _crawl_documents(self, crawl_job: CrawlJob, links: list[DocumentLink]) -> None:
         """Documents are an addition to the page crawl: their failure must not fail the job."""
         try:
-            await self._document_crawler_service.crawl(crawl_job_id, links)
+            max_documents = None
+            client = find_client(crawl_job.user_id)
+            if client is not None:
+                today = date.today()
+                kept = [link for link in links if client.keep_document(link, today)]
+                logger.info(
+                    "Job %s | %s keeps %s of %s document links", crawl_job.id, client.__name__, len(kept), len(links)
+                )
+                links, max_documents = kept, client.MAX_DOCUMENTS
+
+            await self._document_crawler_service.crawl(crawl_job.id, links, max_documents)
         except Exception:
-            logger.exception("Job %s | document crawl failed, the crawled pages are kept", crawl_job_id)
+            logger.exception("Job %s | document crawl failed, the crawled pages are kept", crawl_job.id)
 
 
 def get_crawler_service(
