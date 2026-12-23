@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from app.clients.mestocernosice import keep_document
+from app.clients.mestocernosice import keep_document, skip_page
 from app.document.formats import DocumentFormat
 from app.document.links import DocumentLink
 
@@ -73,3 +73,16 @@ def test_prices_from_the_last_two_years_and_undated_ones(url, kept):
     water = f"{SITE}/urad/informace-a-agendy-odboru/odbor-investic-a-spravy-majetku/vodne-a-stocne"
 
     assert keep_document(link(url, water), TODAY) is kept
+
+
+def test_copies_of_pages_are_not_crawled():
+    assert skip_page(f"{SITE}/urad/uredni-deska?lang=cs&mapa-webu=1")
+    assert skip_page(f"{SITE}/urad/uredni-deska?lang=cs&zmena-vzhledu=1")
+    assert skip_page(f"{SITE}/core/tpl/update.php?zmena-vzhledu=nocss")
+    assert skip_page(f"{SITE}?lang=cs")
+
+
+def test_pages_themselves_are_crawled():
+    assert not skip_page(f"{SITE}/urad/uredni-deska")
+    assert not skip_page(f"{SITE}/kontakty/mesto-a-mestsky-urad/jmenny-seznam?page=2&pismeno=K")
+    assert not skip_page(f"{SITE}/mesto/language-skills-course")

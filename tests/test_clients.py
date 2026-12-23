@@ -27,7 +27,8 @@ def test_every_client_has_what_the_crawler_needs():
     for client in CLIENTS:
         assert client.USER_IDS
         assert client.MAX_DOCUMENTS > 0
-        assert client.PARALLEL_PAGES > 0
+        assert client.SECONDS_BETWEEN_PAGES > 0
+        assert callable(client.skip_page)
         assert callable(client.keep_document)
 
 

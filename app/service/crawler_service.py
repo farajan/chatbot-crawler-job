@@ -3,17 +3,27 @@ Crawler service layer handling crawl orchestration and persistence.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import re
+import time
 from dataclasses import dataclass
 from datetime import date
 from types import ModuleType
-from typing import List, Optional
+from typing import AsyncGenerator, Awaitable, Callable, List, Optional
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
-from crawl4ai import AsyncWebCrawler, BaseDispatcher, CrawlerRunConfig, MemoryAdaptiveDispatcher, RateLimiter
+from crawl4ai import (
+    AsyncWebCrawler,
+    BaseDispatcher,
+    BrowserConfig,
+    CrawlerRunConfig,
+    CrawlResult,
+    MemoryAdaptiveDispatcher,
+    RateLimiter,
+)
 from crawl4ai.content_filter_strategy import PruningContentFilter
 from crawl4ai.deep_crawling import BFSDeepCrawlStrategy
 from crawl4ai.deep_crawling.filters import DomainFilter, FilterChain, URLFilter, URLPatternFilter
@@ -110,11 +120,24 @@ BLOCKED_ASSET_REGEX = re.compile(
 )
 
 
-class SkipPatternFilter(URLFilter):
-    """Reject URLs matching well-known junk patterns (login, feeds, search, …)."""
+# The chatbot reads only text: images would load the crawled site for nothing
+_BROWSER_WITHOUT_IMAGES = BrowserConfig(extra_args=["--blink-settings=imagesEnabled=false"])
+
+# A site that is down gets time to recover instead of more requests
+_FAILED_PAGES_BEFORE_PAUSE = 10
+_PAUSE_SECONDS = 5 * 60
+_MAX_SECONDS_DOWN = 60 * 60
+
+
+class SkipFilter(URLFilter):
+    """Rejects the URLs that the given function skips."""
+
+    def __init__(self, skip: Callable[[str], bool]) -> None:
+        super().__init__()
+        self._skip = skip
 
     def apply(self, url: str) -> bool:
-        return not should_skip_url(url)
+        return not self._skip(url)
 
 
 @dataclass(frozen=True)
@@ -143,6 +166,7 @@ def _normalize_html(html: str) -> str:
 def _build_filter_chain(
     url: str,
     crawl_config: CrawlConfig,
+    client: ModuleType | None,
 ) -> Optional[FilterChain]:
     filters: List[URLFilter] = []
 
@@ -178,9 +202,13 @@ def _build_filter_chain(
         filters.append(URLPatternFilter(patterns=crawl_config.url_patterns))
 
     # 3) Skip well-known junk URLs (login, feeds, search, print views, …)
-    filters.append(SkipPatternFilter())
+    filters.append(SkipFilter(should_skip_url))
 
-    # 4) Always block obvious binary assets by extension/handlers
+    # 4) Skip the pages the client does not want crawled (app/clients/)
+    if client is not None:
+        filters.append(SkipFilter(client.skip_page))
+
+    # 5) Always block obvious binary assets by extension/handlers
     # reverse=True => block matching patterns
     filters.append(URLPatternFilter(patterns=[BLOCKED_ASSET_REGEX], reverse=True))
 
@@ -214,7 +242,7 @@ class CrawlerService:
             max_depth=settings.max_depth,
             max_pages=settings.max_pages,
         )
-        filter_chain = _build_filter_chain(url=crawl_job.url, crawl_config=crawl_config)
+        filter_chain = _build_filter_chain(url=crawl_job.url, crawl_config=crawl_config, client=client)
         strategy = BFSDeepCrawlStrategy(
             max_depth=crawl_config.max_depth,
             include_external=crawl_config.include_external,
@@ -250,10 +278,16 @@ class CrawlerService:
         crawl_documents = settings.crawl_documents and crawl_config.max_pages > 1
         document_links = DocumentLinkCollector()
 
-        web_crawler = AsyncWebCrawler()
-        if client is not None:  # a client may spare its site by crawling fewer pages at once (app/clients/)
-            logger.info("Job %s | %s crawls %s pages at once", crawl_job.id, client.__name__, client.PARALLEL_PAGES)
-            web_crawler = _LimitedCrawler(client.PARALLEL_PAGES)
+        if client is None:
+            web_crawler = AsyncWebCrawler(config=_BROWSER_WITHOUT_IMAGES)
+        else:  # a client spares its site by its own pace (app/clients/)
+            logger.info(
+                "Job %s | %s crawls one page at a time, at most one every %s s",
+                crawl_job.id,
+                client.__name__,
+                client.SECONDS_BETWEEN_PAGES,
+            )
+            web_crawler = _PacedCrawler(_BROWSER_WITHOUT_IMAGES, client.SECONDS_BETWEEN_PAGES)
 
         try:
             async with web_crawler as crawler:
@@ -290,14 +324,13 @@ class CrawlerService:
                         "Job %s | crawled %s -> status=%s depth=%s (len=%s)",
                         crawl_job.id,
                         result.url,
-                        int(getattr(result, "status", 0)),
+                        result.status_code,
                         depth,
                         len(full_markdown),
                     )
 
                 if crawl_config.stream:
-                    async for page in crawl_results:
-                        await process_result(page)
+                    await _process_pages_waiting_out_outages(crawl_job, crawl_results, process_result)
                 else:
                     for page in crawl_results:
                         await process_result(page)
@@ -331,15 +364,76 @@ class CrawlerService:
             logger.exception("Job %s | document crawl failed, the crawled pages are kept", crawl_job.id)
 
 
-class _LimitedCrawler(AsyncWebCrawler):
-    """Crawls at most parallel_pages pages at once instead of 20.
+async def _process_pages_waiting_out_outages(
+    crawl_job: CrawlJob,
+    pages: AsyncGenerator[CrawlResult, None],
+    process_page: Callable[[CrawlResult], Awaitable[None]],
+) -> None:
+    """Processes the crawled pages; pauses the crawl while the site is down and ends it when the site stays down."""
+    site = _SiteWatch()
+    async for page in pages:
+        await process_page(page)
+        site.record(page)
+
+        if site.is_down_too_long():
+            logger.error(
+                "Job %s | the site has been down for %s s, crawling of pages ends", crawl_job.id, _MAX_SECONDS_DOWN
+            )
+            # Closed here: crawl4ai resets a context variable on closing, which fails outside this task
+            await pages.aclose()
+            return
+
+        if site.needs_pause():
+            logger.warning(
+                "Job %s | %s pages in a row failed, waiting %s s for the site",
+                crawl_job.id,
+                site.failed_in_row,
+                _PAUSE_SECONDS,
+            )
+            await asyncio.sleep(_PAUSE_SECONDS)
+
+
+class _SiteWatch:
+    """Keeps track of whether the crawled site is down.
+
+    A page fails when crawl4ai got no HTTP status (no answer, a timeout or another crawl error) or a server error
+    (5xx); any other status, even 404, means the site is up. Pages that were already being crawled during a pause
+    count too, so with many pages at once a second pause may follow right after the first."""
+
+    def __init__(self) -> None:
+        self.failed_in_row = 0
+        self._last_success = time.monotonic()
+
+    def record(self, page: CrawlResult) -> None:
+        if page.status_code is not None and page.status_code < 500:
+            self.failed_in_row = 0
+            self._last_success = time.monotonic()
+        else:
+            self.failed_in_row += 1
+
+    def needs_pause(self) -> bool:
+        """After every _FAILED_PAGES_BEFORE_PAUSE failed pages in a row; the site may be back after a while."""
+        return self.failed_in_row > 0 and self.failed_in_row % _FAILED_PAGES_BEFORE_PAUSE == 0
+
+    def is_down_too_long(self) -> bool:
+        """No page has succeeded for _MAX_SECONDS_DOWN."""
+        return time.monotonic() - self._last_success >= _MAX_SECONDS_DOWN
+
+
+class _PacedCrawler(AsyncWebCrawler):
+    """Crawls one page at a time and starts at most one page every seconds_between_pages; a page that takes longer
+    is followed right away.
+
+    crawl4ai crawls 20 pages at once, 1 to 3 s apart. Pages waiting for its RateLimiter together also start
+    together, so only one page at a time really lowers the rate.
 
     The deep crawl of crawl4ai takes no dispatcher of its own; it crawls each level of the site with arun_many,
-    so this crawler gives every such call crawl4ai's default dispatcher with a lower limit."""
+    so this crawler gives every such call crawl4ai's default dispatcher with this pace. The RateLimiter is shared
+    by all levels, so the pace also holds between them."""
 
-    def __init__(self, parallel_pages: int) -> None:
-        super().__init__()
-        self._parallel_pages = parallel_pages
+    def __init__(self, browser_config: BrowserConfig, seconds_between_pages: float) -> None:
+        super().__init__(config=browser_config)
+        self._rate_limiter = RateLimiter(base_delay=(seconds_between_pages, seconds_between_pages))
 
     async def arun_many(
         self,
@@ -348,10 +442,7 @@ class _LimitedCrawler(AsyncWebCrawler):
         dispatcher: BaseDispatcher | None = None,
         **kwargs,
     ):
-        dispatcher = dispatcher or MemoryAdaptiveDispatcher(
-            max_session_permit=self._parallel_pages,
-            rate_limiter=RateLimiter(),
-        )
+        dispatcher = dispatcher or MemoryAdaptiveDispatcher(max_session_permit=1, rate_limiter=self._rate_limiter)
         return await super().arun_many(urls, config=config, dispatcher=dispatcher, **kwargs)
 
 
