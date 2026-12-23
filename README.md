@@ -7,8 +7,12 @@ crawl pages (skipped when `MAX_PAGES` is 1 or `CRAWL_DOCUMENTS` is `false`). A f
 the job. Each document is read in a short-lived child process with a hard timeout and its own memory limit.
 Supported formats: PDF, DOCX, DOC, ODT, XLSX, XLS, ODS, PPTX, RTF, TXT, MD, CSV. See `document-formats-plan.md`.
 
-Clients whose sites link more documents than are worth keeping have their own package in `app/clients/`, picked by
-the crawl job's `user_id`: which documents to keep and their own document limit.
+The browser does not load images; the chatbot reads only text. When the site is down, the crawl of pages waits
+5 minutes after every 10 failed pages in a row (no answer or 5xx) and ends when no page has succeeded for an hour.
+
+Clients that need special care have their own package in `app/clients/`, picked by the crawl job's `user_id`: the pace
+of their site (one page at a time, at most one every few seconds), pages not worth crawling, which documents to keep
+and their own document limit.
 
 ## Environment Variables
 

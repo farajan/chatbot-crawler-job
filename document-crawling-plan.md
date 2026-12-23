@@ -45,7 +45,8 @@ záznamy. Navazující zpracování v API (cleaning, `source_url`, embeddingy) s
 - Načte `crawl_job` ve stavu `PENDING` a přepne ho na `CRAWLING`.
 - `BFSDeepCrawlStrategy` s filter chainem (`_build_filter_chain`):
   1. `DomainFilter`: jen host seedu a jeho varianta s/bez `www.`
-  2. `SkipPatternFilter`: `should_skip_url` z `app/service/url_utils.py` vyřadí login, search, feed, print a podobně
+  2. `SkipFilter(should_skip_url)`: `should_skip_url` z `app/service/url_utils.py` vyřadí login, search, feed, print a podobně;
+     `SkipFilter(client.skip_page)` vyřadí stránky, které klient z `app/clients/` crawlovat nechce
   3. `URLPatternFilter([BLOCKED_ASSET_REGEX], reverse=True)` blokuje obrázky, video, audio, archivy **a dokumenty**
      (`pdf, doc, docx, …`). **Kvůli tomu se dnes dokumenty vůbec nedostanou do fronty.**
 - `CrawlerRunConfig`: `stream=True`, `check_robots_txt=True`, `user_agent="ChattyHubBot/1.0 …"`,
